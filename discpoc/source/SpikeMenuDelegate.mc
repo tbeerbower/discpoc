@@ -14,6 +14,7 @@ class SpikeMenuDelegate extends WatchUi.Menu2InputDelegate {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
         } else if (id == :gps) {
             getSpike().tracker.toggleMode();
+            getSpike().logMode();
             WatchUi.popView(WatchUi.SLIDE_DOWN);
         } else if (id == :save) {
             WatchUi.switchToView(new WatchUi.Confirmation("Save round?"), new EndRoundDelegate(true), WatchUi.SLIDE_IMMEDIATE);

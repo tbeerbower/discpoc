@@ -20,60 +20,74 @@ testing.
 ## Before you start
 
 - Install the app on the watch (see the [README](../README.md#install-on-the-watch)).
-- For best accuracy, wait outside until the GPS line at the top of the screen turns
+- For best accuracy, wait outside until the GPS dot at the top of the screen turns
   green before starting.
-- If you want the GPS log, create the empty log file first (see
+- If you want the GPS log, empty the log file first (see
   [The log file](#the-log-file)).
 
 ## Buttons at a glance
 
 | Button | Before the round | During the round |
 | --- | --- | --- |
-| START (top right) | Starts the round and the recording | Marks a throw |
+| START (top right) | Starts the round and the recording | Marks the tee, then each lie |
 | BACK/LAP (bottom right) | Exits the app | Marks the basket and finishes the hole |
+| DOWN (bottom left) | Shows help | Shows help for the current step |
 | UP, long press (middle left) | Opens the menu | Opens the menu |
 
-A tap on the touchscreen acts like START.
+A tap on the touchscreen acts like START, and a swipe up acts like DOWN.
 
 ## Playing a round
 
-*Not yet verified on the watch.*
+The button flow below was used for a 9-hole field test. The screen layout, hints
+and help described here were changed after that test and are *not yet verified on
+the watch*.
 
 1. **Open the app.** Press START from the watch face and choose **Disc Golf Spike**.
 2. **Start the round.** Press START. The watch vibrates and the screen shows
-   **Hole 1, Throw 1**. Recording has begun.
-3. **Mark each throw.** Stand where you are about to throw from and press START.
-   - The watch gives a short vibration and shows **Hold still** with a count up to 5.
-   - Stand still for about five seconds while it collects GPS fixes.
-   - A second, longer vibration means the mark is saved. The throw number goes up.
-4. **Walk to your disc and repeat** step 3 for each throw, including putts.
-5. **Finish the hole.** After your disc is in the basket, stand at the basket and
-   press BACK/LAP. The watch again asks you to hold still, then saves the basket
-   position and moves to the next hole.
-6. **End the round.** Long-press UP, choose **End and save**, and confirm.
+   **HOLE 1**, with **THROW** and **LAST THROW** as `--`. Recording has begun.
+3. **Mark the tee.** Stand on the tee pad and press START.
+   - The watch gives a short vibration and shows **HOLD STILL** with a countdown
+     from 5.
+   - Stand still until a second, longer vibration. **THROW** now shows 1.
+4. **Throw, then mark your lie.** Walk to your disc, stand behind it and press
+   START. After the hold-still countdown, **THROW** goes up by one and **LAST
+   THROW** shows the distance of the throw you just made.
+5. **Repeat** step 4 for each throw, including putts.
+6. **Finish the hole.** When the disc is in the basket, stand at the basket and
+   press BACK/LAP. After the countdown, **LAST THROW** shows the distance of the
+   final throw, **HOLE** goes up by one, and the hint line shows your score for
+   the hole you just finished (for example **Hole 8: 3 throws**).
+7. **End the round.** Long-press UP, choose **End and save**, and confirm.
 
-From the second throw of a hole onward, the screen shows the distance of the
-throw you just completed: the distance from the previous mark to the new one.
+The number under **THROW** is the throw you are on. When you hole out, it is your
+score for the hole.
 
 ### Tips
 
-- Press the button at the spot the disc lies, before you pick it up and step back.
-- If you press BACK/LAP before marking any throw on a hole, the watch shows
-  **No throws yet** and does nothing.
-- If the watch shows **No GPS fix**, the mark was not saved. Wait for the GPS line
-  to recover and press again.
+- Stay put for the whole countdown. If you walk off early, the mark is averaged
+  along your path and the distance will be wrong.
+- If you press BACK/LAP before marking the tee, the watch shows **Mark the tee
+  first** and does nothing.
+- If the watch shows **No GPS fix**, the mark was not saved. Wait for the GPS dot
+  to turn green and press again.
 
 ## The screen
 
-| Line | Meaning |
+| Item | Meaning |
 | --- | --- |
-| GPS good / usable / poor / last known / none | Current GPS quality. Green is usable or better, yellow is poor, red is no usable fix |
-| multi-band / SatIQ / GPS only / default | The satellite mode in use |
-| Hole *n* | The hole you are playing |
-| Throw *n* | The number of the next throw you will mark |
-| Last: *n* ft | Distance of the last completed throw |
-| Hold still *n*/5 | The watch is collecting fixes for a mark |
-| *n*k free | Free app memory, shown for the spike only |
+| GPS dot (top) | Green: usable or better. Yellow: poor. Red: no usable fix |
+| HOLE | The hole you are playing. It goes up only when a basket is marked |
+| THROW | The throw you are on. `--` until the tee is marked |
+| LAST THROW | Distance in feet of the last completed throw. `--` at the start of the round and again once the next tee is marked |
+| HOLD STILL | Replaces LAST THROW while a mark is being taken; counts down from 5 |
+| Hint lines (bottom) | What the buttons do right now, or a message such as **No GPS fix** |
+| Blue bar and **?** (lower left) | Marks the DOWN button, which shows help |
+
+### Help
+
+Press DOWN at any time for a fuller explanation of the current step, for example
+"Stand on the tee pad for hole 3 and press START to mark it before your first
+throw." Press any button to close it.
 
 ## The menu
 
@@ -115,43 +129,49 @@ a Disc Golf activity with:
 - one lap per hole, with a **Throws** value for each lap
 - a **Total Throws** value in the activity summary
 
-The per-throw distances are not yet in the activity. For the spike they are only in
-the log file.
+The per-throw distances are not yet in the activity. For the spike they can only be
+worked out from the log file.
 
 ## The log file
 
-The app writes a line of text for every event. To capture it on the watch, create
-an empty file named `discpoc.TXT` in the watch's `GARMIN/APPS/LOGS` folder (create
-`LOGS` if it does not exist). After a round, copy the file back to your computer
-with OpenMTP.
+The app writes a short line of text for every event. To capture it on the watch,
+create an empty file named `discpoc.TXT` in the watch's `GARMIN/APPS/LOGS` folder
+(create `LOGS` if it does not exist).
 
-Each mark produces a block like this:
+**The watch limits the log to about 5 KB.** When the file passes that size the
+watch renames it to `discpoc.BAK`, replacing any earlier `.BAK`, and starts a new
+`discpoc.TXT`. So only the most recent 5 to 10 KB survive, and the limit cannot be
+raised. To keep a whole round:
+
+1. Before the round, replace `discpoc.TXT` with an empty file and delete
+   `discpoc.BAK`.
+2. After the round, copy **both** `discpoc.TXT` and `discpoc.BAK` to your computer
+   with OpenMTP. The `.BAK` file holds the earlier part.
+
+A mark takes about 90 bytes, so an 18-hole round should fit in the two files. A
+discarded practice round uses the same space, so empty the log again before
+starting over.
+
+### Format
 
 ```
-MARK,hole=1,throw=2,mode=multi-band,ts=1794600123,n=5,d1ft=248.3,d3ft=251.0,d5ft=250.6
-  SINGLE,40.0150012,-105.2705034,q=4,ts=1794600118
-  FIX,40.0150020,-105.2705041,q=4,ts=1794600119
-  FIX,40.0150018,-105.2705039,q=4,ts=1794600120
-  ...
+E,STARTED,1794674000,1,0,81.5,762584,multi-band
+M,8,2,1794674353,40.1782825,-75.0336045,4,168 -1,195 -134,97 -166,90 -396,3 -509
+H,8,3,22,80.9,761504
 ```
 
-| Field | Meaning |
+| Line | Fields |
 | --- | --- |
-| hole, throw | Which mark this is. `throw=0` is the basket |
-| mode | Satellite mode in use |
-| n | Number of fixes collected |
-| d1ft | Distance from the previous mark using a single fix at each end |
-| d3ft | The same distance using the average of 3 fixes at each end |
-| d5ft | The same distance using the average of 5 fixes at each end |
-| SINGLE | The fix that was current when the button was pressed |
-| FIX | Each fix collected during the hold-still window |
-| q | GPS quality, 0 (none) to 4 (good) |
+| `E` | Event (`LAUNCH`, `STARTED`, `RESUMED`, `SAVED`, `DISCARDED`, `MODE`), time, current hole, total throws, battery %, free memory in bytes, satellite mode |
+| `M` | A mark: hole, throw (`0` is the basket), time of the last fix, latitude and longitude at the button press, worst GPS quality (0 none to 4 good), then one pair per captured fix |
+| `H` | Hole completed: hole, throws on it, total throws, battery %, free memory |
+| `U` | Undo: hole, throws now marked on it |
 
-The distance fields are empty for the first throw of a hole, because there is no
-previous mark to measure from.
-
-Other lines (`LAUNCH`, `STARTED`, `RESUMED`, `HOLE_DONE`, `SAVED`, `DISCARDED`,
-`UNDO`) record the event along with battery level and free memory.
+Mark *n* on a hole is where throw *n* was made from, so mark 1 is the tee. Each
+pair at the end of an `M` line is one fix from the hold-still window, written as
+its latitude and longitude offset from the button-press position in units of
+0.0000001 degree (about 1.1 cm of latitude). Fixes are one second apart. Times are
+seconds since 1 January 1970 UTC.
 
 ## Known limitations
 
@@ -160,8 +180,9 @@ These apply to the spike and are expected to change in Phase 1.
 - A completed hole cannot be undone.
 - There is no way to add a penalty stroke or correct a throw count.
 - There is no end-of-round summary screen on the watch.
+- The log file keeps only the most recent 5 to 10 KB (see [The log file](#the-log-file)).
 - Courses are not named or saved, and there is no par.
 - Distances are shown in feet only.
-- A stray tap on the touchscreen marks a throw.
+- A stray tap on the touchscreen marks a throw, and a swipe up opens help.
 - Short distances, such as putts, are within GPS error and should be read as
   approximate.

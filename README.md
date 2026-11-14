@@ -13,14 +13,15 @@ will start as a fresh project with its own app ID.
 
 | Phase | Goal | State |
 | --- | --- | --- |
-| 0. Spike | Measure GPS accuracy and confirm platform behavior on a Fenix 7 Pro | In progress: app written, field test pending |
+| 0. Spike | Measure GPS accuracy and confirm platform behavior on a Fenix 7 Pro | In progress: first 9-hole field test done, refining |
 | 1. Watch MVP | Full round flow, summary, saved courses, resume after exit | Not started |
 | 2. Upload and web map | Rounds upload through the phone; web app shows them on a map | Not started |
 | 3. Store release | More watch models, settings, Connect IQ Store listing | Not started |
 
-What works today, verified in the simulator: the app compiles for the Fenix 7 Pro,
-launches, and its unit tests pass. The button flow, GPS capture and activity
-recording have not yet been exercised on a watch.
+What works today: the app compiles for the Fenix 7 Pro and its unit tests pass in
+the simulator. The button flow and GPS capture were used for a 9-hole round on the
+watch. The screen layout, on-watch help and compact log format were changed after
+that round and have not yet been tried on the watch.
 
 ## Documentation
 
@@ -38,7 +39,8 @@ discpoc/                 Connect IQ project
     Spike.mc             Ties round, GPS and activity recording together; writes the log
     Round.mc             Round state and distance math (no display or sensor calls)
     Tracker.mc           GPS: latest fix, and averaging over a capture window
-    SpikeView.mc         The one screen
+    SpikeView.mc         The main screen
+    HelpView.mc          Context help shown by the DOWN button
     SpikeDelegate.mc     Button handling
     SpikeMenuDelegate.mc Menu and confirmation handling
     RoundTest.mc         Unit tests
@@ -125,8 +127,11 @@ afterward. Copying a new build replaces the installed app.
 ### Capture the debug log
 
 Create an empty file named `discpoc.TXT` in `GARMIN/APPS/LOGS` on the watch. The
-app's log output is appended to it. This is how the spike's GPS data is collected;
-see the [user guide](docs/user-guide.md#the-log-file) for the format.
+app's log output is appended to it. This is how the spike's GPS data is collected.
+
+The watch caps the file at about 5 KB and then rolls it over to `discpoc.BAK`, so
+empty the log before a round and copy both files afterward. See the
+[user guide](docs/user-guide.md#the-log-file) for the steps and the format.
 
 ## Design notes
 

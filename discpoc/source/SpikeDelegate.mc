@@ -1,7 +1,8 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// START marks a throw, BACK/LAP completes the hole, long-press UP opens the menu.
+// START marks the tee or a lie, BACK/LAP completes the hole, DOWN shows help,
+// long-press UP opens the menu.
 class SpikeDelegate extends WatchUi.BehaviorDelegate {
 
     function initialize() {
@@ -15,6 +16,11 @@ class SpikeDelegate extends WatchUi.BehaviorDelegate {
 
     function onBack() as Boolean {
         return getSpike().onBackPressed();
+    }
+
+    function onNextPage() as Boolean {
+        WatchUi.pushView(new HelpView(getSpike().helpText()), new HelpDelegate(), WatchUi.SLIDE_UP);
+        return true;
     }
 
     function onMenu() as Boolean {

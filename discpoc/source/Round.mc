@@ -3,6 +3,7 @@ import Toybox.Lang;
 import Toybox.Math;
 
 // One stored mark: [hole, throw (0 = basket), latDeg, lonDeg, quality, epochSeconds]
+// Mark n on a hole is where throw n was made from, so mark 1 is the tee.
 typedef Mark as Array<Number or Double>;
 
 // Round state with no display or sensor calls, so it can be unit tested.
@@ -28,8 +29,33 @@ class Round {
         marks = [] as Array<Mark>;
     }
 
+    // Marks made on the current hole: 0 before the tee is marked, then the
+    // number of the throw the player is on (and the score when holing out).
     function throwsThisHole() as Number {
         return throwNum - 1;
+    }
+
+    // Throws marked on the given hole.
+    function throwsOnHole(h as Number) as Number {
+        var count = 0;
+        for (var i = 0; i < marks.size(); i++) {
+            if (marks[i][0] == h && marks[i][1] != 0) {
+                count += 1;
+            }
+        }
+        return count;
+    }
+
+    // The most recent mark if it is a throw on the current hole, else null.
+    function lastThrowMark() as Mark? {
+        if (marks.size() == 0) {
+            return null;
+        }
+        var m = marks[marks.size() - 1];
+        if (m[0] != hole || m[1] == 0) {
+            return null;
+        }
+        return m;
     }
 
     function holesCompleted() as Number {

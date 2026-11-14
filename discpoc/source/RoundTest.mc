@@ -81,3 +81,34 @@ function testFixAverage(logger as Logger) as Boolean {
     Test.assertEqual(avg.ts, 3);
     return true;
 }
+
+(:test)
+function testThrowsOnHole(logger as Logger) as Boolean {
+    var round = new Round();
+    round.start();
+    Test.assert(round.lastThrowMark() == null);
+    round.addThrow(40.0d, -75.0d, 4, 100);
+    round.addThrow(40.001d, -75.0d, 4, 200);
+    var last = round.lastThrowMark();
+    Test.assert(last != null && last[1] == 2);
+    round.completeHole(40.002d, -75.0d, 4, 300);
+    Test.assertEqual(round.throwsOnHole(1), 2);
+    Test.assertEqual(round.throwsOnHole(2), 0);
+    Test.assertEqual(round.throwsThisHole(), 0);
+    // The basket of the previous hole is not a throw on the new hole.
+    Test.assert(round.lastThrowMark() == null);
+    return true;
+}
+
+(:test)
+function testMarkLine(logger as Logger) as Boolean {
+    var base = new Fix(40.1782825d, -75.0336045d, 4, 1000);
+    var fixes = [
+        new Fix(40.1782993d, -75.0336044d, 4, 1001),
+        new Fix(40.1782828d, -75.0336554d, 3, 1002)
+    ] as Array<Fix>;
+    var line = Spike.markLine(8, 2, base, fixes);
+    logger.debug(line);
+    Test.assertEqualMessage(line, "M,8,2,1002,40.1782825,-75.0336045,3,168 1,3 -509", line);
+    return true;
+}
