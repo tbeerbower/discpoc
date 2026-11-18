@@ -19,12 +19,12 @@ class SpikeApp extends Application.AppBase {
     function onStop(state as Dictionary?) as Void {
         var s = spike;
         if (s != null) {
-            s.tracker.disable();
+            s.shutdown();
         }
     }
 
     function getInitialView() as [Views] or [Views, InputDelegates] {
-        return [ new SpikeView(PAGE_INSTRUCTIONS), new SpikeDelegate(PAGE_INSTRUCTIONS) ];
+        return [ new SpikeView(PAGE_DATA), new SpikeDelegate(PAGE_DATA) ];
     }
 
 }

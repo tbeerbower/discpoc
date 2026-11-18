@@ -1,21 +1,30 @@
-import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Math;
 
-// One stored mark: [hole, mark number on the hole, latDeg, lonDeg, quality, epochSeconds]
-// Mark 1 on a hole is the tee and every later mark is where a throw landed,
-// so the last mark before the hole is ended is the basket.
-typedef Mark as Array<Number or Double>;
+// One stored throw: [hole, latDeg, lonDeg, quality, epochSeconds, type,
+// peak acceleration in milli-g, peak rotation in deg/s, hand speed estimate
+// in tenths of a mph]. The position is where the throw was made from;
+// lat/lon are null when there was no GPS fix.
+typedef Throw as Array<Number or Double or Null>;
+
+// One stored basket: [hole, latDeg, lonDeg]. lat/lon are null when there was
+// no GPS fix as the hole was ended.
+typedef Basket as Array<Number or Double or Null>;
 
 // Round state with no display or sensor calls, so it can be unit tested.
 class Round {
-    const STORAGE_KEY = "round";
-    const SCHEMA_VERSION = 2;
+    // Throw types. UNCONFIRMED is a throw nobody picked a type for before the
+    // next one was detected.
+    static const TYPE_UNCONFIRMED = 0;
+    static const TYPE_BACKHAND = 1;
+    static const TYPE_FOREHAND = 2;
+    static const TYPE_PUTT = 3;
+    static const TYPE_OTHER = 4;
 
     var active as Boolean = false;
     var hole as Number = 1;
-    var totalThrows as Number = 0;
-    var marks as Array<Mark> = [] as Array<Mark>;
+    var throws as Array<Throw> = [] as Array<Throw>;
+    var baskets as Array<Basket> = [] as Array<Basket>;
 
     function initialize() {
     }
@@ -23,147 +32,154 @@ class Round {
     function start() as Void {
         active = true;
         hole = 1;
-        totalThrows = 0;
-        marks = [] as Array<Mark>;
+        throws = [] as Array<Throw>;
+        baskets = [] as Array<Basket>;
     }
 
-    // Marks on the given hole, the tee included.
-    function marksOnHole(h as Number) as Number {
-        var count = 0;
-        for (var i = 0; i < marks.size(); i++) {
-            if (marks[i][0] == h) {
-                count += 1;
+    // Indexes into `throws` of the throws on a hole, in order.
+    function throwsOn(h as Number) as Array<Number> {
+        var list = [] as Array<Number>;
+        for (var i = 0; i < throws.size(); i++) {
+            if (throws[i][0] == h) {
+                list.add(i);
             }
         }
-        return count;
+        return list;
     }
 
-    function marksThisHole() as Number {
-        return marksOnHole(hole);
-    }
-
-    // Throws made on a hole: one per mark after the tee.
     function throwsOnHole(h as Number) as Number {
-        var n = marksOnHole(h);
-        return n == 0 ? 0 : n - 1;
+        return throwsOn(h).size();
     }
 
     function throwsThisHole() as Number {
         return throwsOnHole(hole);
     }
 
+    function totalThrows() as Number {
+        return throws.size();
+    }
+
     function holesCompleted() as Number {
         return hole - 1;
     }
 
-    function addMark(lat as Double, lon as Double, quality as Number, ts as Number) as Void {
-        var n = marksThisHole();
-        marks.add([hole, n + 1, lat, lon, quality, ts] as Mark);
-        if (n > 0) {
-            totalThrows += 1;
+    // Adds a throw on the current hole and returns its index.
+    function addThrow(lat as Double?, lon as Double?, quality as Number, ts as Number,
+            peakMg as Number, peakDps as Number, mphX10 as Number) as Number {
+        throws.add([hole, lat, lon, quality, ts, TYPE_UNCONFIRMED, peakMg, peakDps, mphX10] as Throw);
+        return throws.size() - 1;
+    }
+
+    function setType(i as Number, type as Number) as Void {
+        if (i >= 0 && i < throws.size()) {
+            throws[i][5] = type;
         }
     }
 
-    // Ends the current hole. Its last mark is taken to be the basket.
-    function endHole() as Boolean {
+    function removeThrow(i as Number) as Void {
+        if (i < 0 || i >= throws.size()) {
+            return;
+        }
+        var kept = [] as Array<Throw>;
+        for (var j = 0; j < throws.size(); j++) {
+            if (j != i) {
+                kept.add(throws[j]);
+            }
+        }
+        throws = kept;
+    }
+
+    // Removes the last throw if it is on the current hole.
+    function removeLastThrow() as Boolean {
+        var n = throws.size();
+        if (n == 0 || throws[n - 1][0] != hole) {
+            return false;
+        }
+        removeThrow(n - 1);
+        return true;
+    }
+
+    // Ends the current hole with the basket at lat/lon (null without a fix).
+    function endHole(lat as Double?, lon as Double?) as Boolean {
         if (throwsThisHole() == 0) {
             return false;
         }
+        baskets.add([hole, lat, lon] as Basket);
         hole += 1;
         return true;
     }
 
-    // Removes the last mark on the current hole.
-    function undoMark() as Boolean {
-        if (marksThisHole() == 0) {
-            return false;
-        }
-        marks = marks.slice(0, marks.size() - 1) as Array<Mark>;
-        if (marksThisHole() > 0) {
-            totalThrows -= 1;
-        }
-        return true;
-    }
-
-    // Reopens the hole just ended, while the next tee is not yet marked.
+    // Reopens the hole just ended, while no throw is recorded on the next.
     function reopenHole() as Boolean {
-        if (hole == 1 || marksThisHole() > 0) {
+        if (hole == 1 || throwsThisHole() > 0) {
             return false;
         }
         hole -= 1;
-        return true;
-    }
-
-    // Distance in feet of the most recent throw: between the last two marks,
-    // on the current hole or, before its tee is marked, the hole just ended.
-    function lastThrowFeet() as Float? {
-        var n = marks.size();
-        if (n < 2) {
-            return null;
-        }
-        var a = marks[n - 2];
-        var b = marks[n - 1];
-        if (a[0] != b[0]) {
-            return null;
-        }
-        if (b[0] != hole && !(b[0] == hole - 1 && marksThisHole() == 0)) {
-            return null;
-        }
-        return metersToFeet(distanceM(a[2] as Double, a[3] as Double, b[2] as Double, b[3] as Double));
-    }
-
-    // Straight-line distance in feet from the tee to the basket of a hole.
-    function holeLengthFeet(h as Number) as Float? {
-        var first = null;
-        var last = null;
-        for (var i = 0; i < marks.size(); i++) {
-            if (marks[i][0] == h) {
-                if (first == null) {
-                    first = marks[i];
-                }
-                last = marks[i];
+        var kept = [] as Array<Basket>;
+        for (var i = 0; i < baskets.size(); i++) {
+            if (baskets[i][0] != hole) {
+                kept.add(baskets[i]);
             }
         }
-        if (first == null || last == null || first == last) {
-            return null;
-        }
-        return metersToFeet(distanceM(first[2] as Double, first[3] as Double, last[2] as Double, last[3] as Double));
-    }
-
-    function save() as Void {
-        var data = {
-            "v" => SCHEMA_VERSION,
-            "active" => active,
-            "hole" => hole,
-            "total" => totalThrows,
-            "marks" => marks
-        };
-        Storage.setValue(STORAGE_KEY, data as Dictionary<Storage.KeyType, Storage.ValueType>);
-    }
-
-    // Returns true when a round in progress was restored.
-    function load() as Boolean {
-        var data = Storage.getValue(STORAGE_KEY);
-        if (!(data instanceof Dictionary)) {
-            return false;
-        }
-        var version = data["v"];
-        var wasActive = data["active"];
-        if (!(version instanceof Number) || version != SCHEMA_VERSION) {
-            return false;
-        }
-        if (!(wasActive instanceof Boolean) || !wasActive) {
-            return false;
-        }
-        active = true;
-        hole = data["hole"] as Number;
-        totalThrows = data["total"] as Number;
-        marks = data["marks"] as Array<Mark>;
+        baskets = kept;
         return true;
     }
 
-    function clearStored() as Void {
-        Storage.deleteValue(STORAGE_KEY);
+    function basketOf(h as Number) as Basket? {
+        for (var i = 0; i < baskets.size(); i++) {
+            if (baskets[i][0] == h) {
+                return baskets[i];
+            }
+        }
+        return null;
+    }
+
+    // Distance in feet of throw i: from where it was thrown to where the next
+    // throw on the hole was thrown, or to the basket for the last throw.
+    // Null while that end point is not known yet.
+    function throwFeet(i as Number) as Float? {
+        var t = throws[i];
+        for (var j = i + 1; j < throws.size(); j++) {
+            if (throws[j][0] == t[0]) {
+                return feetBetween(t[1], t[2], throws[j][1], throws[j][2]);
+            }
+        }
+        var b = basketOf(t[0] as Number);
+        return b == null ? null : feetBetween(t[1], t[2], b[1], b[2]);
+    }
+
+    // Straight-line distance in feet from the first throw of a hole (the
+    // tee) to its basket.
+    function holeLengthFeet(h as Number) as Float? {
+        var list = throwsOn(h);
+        var b = basketOf(h);
+        if (list.size() == 0 || b == null) {
+            return null;
+        }
+        var t = throws[list[0]];
+        return feetBetween(t[1], t[2], b[1], b[2]);
+    }
+
+    private function feetBetween(lat1 as Number or Double or Null, lon1 as Number or Double or Null,
+            lat2 as Number or Double or Null, lon2 as Number or Double or Null) as Float? {
+        if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) {
+            return null;
+        }
+        return metersToFeet(distanceM(lat1 as Double, lon1 as Double, lat2 as Double, lon2 as Double));
+    }
+
+    // Short name of a throw type for lists and logs.
+    static function typeName(type as Number) as String {
+        if (type == TYPE_BACKHAND) {
+            return "BH";
+        } else if (type == TYPE_FOREHAND) {
+            return "FH";
+        } else if (type == TYPE_PUTT) {
+            return "Putt";
+        } else if (type == TYPE_OTHER) {
+            return "Other";
+        }
+        return "?";
     }
 
     // Distance in meters between two points given in degrees. Uses a flat-earth
@@ -182,22 +198,5 @@ class Round {
 
     static function metersToFeet(m as Float) as Float {
         return m * 3.28084f;
-    }
-
-    // 1st, 2nd, 3rd, 4th, ... 11th, 12th, 13th, ... 21st.
-    static function ordinal(n as Number) as String {
-        var suffix = "th";
-        var tens = n % 100;
-        if (tens < 11 || tens > 13) {
-            var ones = n % 10;
-            if (ones == 1) {
-                suffix = "st";
-            } else if (ones == 2) {
-                suffix = "nd";
-            } else if (ones == 3) {
-                suffix = "rd";
-            }
-        }
-        return n + suffix;
     }
 }

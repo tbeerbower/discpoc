@@ -3,24 +3,21 @@ import Toybox.Lang;
 import Toybox.Math;
 import Toybox.Position;
 import Toybox.System;
-import Toybox.Timer;
 import Toybox.WatchUi;
 
 // The pages, in the order DOWN or a swipe up moves through them.
 enum Page {
-    PAGE_INSTRUCTIONS,
     PAGE_DATA,
-    PAGE_TIME
+    PAGE_LIST
 }
-const PAGE_COUNT = 3;
+const PAGE_COUNT = 2;
 
-// One page of the app. Whatever the page, an ended hole shows its summary.
+// One page of the app: the hole and throw count, or the list of throws on
+// the hole.
 //
 // Indicators sit beside the buttons that do something: a green bar at START
-// and a yellow one at BACK/LAP, and a bar with three dots at UP for the menu,
-// which is always there. On the instruction page the text names the buttons
-// in the bars' colours, so the bars carry no words; elsewhere a short label
-// sits against the bezel beside each bar.
+// and a yellow one at BACK/LAP, each with a short label against the bezel,
+// and a bar with three dots at UP for the menu, which is always there.
 class SpikeView extends WatchUi.View {
 
     // Button positions on the bezel, in degrees counter-clockwise from 3 o'clock.
@@ -31,34 +28,15 @@ class SpikeView extends WatchUi.View {
     const BAR_HALF_DEG = 10;
     const START_COLOR = Graphics.COLOR_GREEN;
     const LAP_COLOR = Graphics.COLOR_YELLOW;
+    // Rows that fit on the list page.
+    const LIST_ROWS = 6;
 
     private var _page as Page;
-    private var _timer as Timer.Timer?;
     private var _labelFont as Graphics.FontType?;
 
     function initialize(page as Page) {
         View.initialize();
         _page = page;
-    }
-
-    function onShow() as Void {
-        if (_page == PAGE_TIME) {
-            var timer = new Timer.Timer();
-            timer.start(method(:onTick), 1000, true);
-            _timer = timer;
-        }
-    }
-
-    function onHide() as Void {
-        var timer = _timer;
-        if (timer != null) {
-            timer.stop();
-        }
-        _timer = null;
-    }
-
-    function onTick() as Void {
-        WatchUi.requestUpdate();
     }
 
     function onUpdate(dc as Dc) as Void {
@@ -69,127 +47,24 @@ class SpikeView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
 
-        if (spike.summaryHole != null) {
-            drawSummary(dc, w, h, spike.summaryHole as Number);
-            drawButton(dc, w, h, START_BUTTON_DEG, "", START_COLOR, false);
-            drawButton(dc, w, h, LAP_BUTTON_DEG, "UNDO", LAP_COLOR, true);
+        drawGps(dc, w / 2, h * 0.075);
+        if (_page == PAGE_DATA) {
+            drawData(dc, w, h);
         } else {
-            if (_page == PAGE_INSTRUCTIONS) {
-                drawInstructions(dc, w, h);
-            } else if (_page == PAGE_DATA) {
-                drawData(dc, w, h);
-            } else {
-                drawTime(dc, w, h);
-            }
-            drawPageArrow(dc, w, h);
-            if (_page != PAGE_TIME) {
-                var words = _page == PAGE_DATA;
-                drawButton(dc, w, h, START_BUTTON_DEG, spike.startLabel(), START_COLOR, words);
-                drawButton(dc, w, h, LAP_BUTTON_DEG, spike.lapLabel(), LAP_COLOR, words);
-            }
+            drawList(dc, w, h);
         }
+        drawPageArrow(dc, w, h);
+        drawButton(dc, w, h, START_BUTTON_DEG, spike.startLabel(), START_COLOR, true);
+        drawButton(dc, w, h, LAP_BUTTON_DEG, spike.lapLabel(), LAP_COLOR, true);
         drawMenuIndicator(dc, w, h);
     }
 
-    // GPS, a heading (or a status message in orange), then what to do next.
-    private function drawInstructions(dc as Dc, w as Number, h as Number) as Void {
-        var spike = getSpike();
-        var cx = w / 2;
-        drawGps(dc, cx, h * 0.075);
-        if (spike.status.equals("")) {
-            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            centered(dc, cx, h * 0.29, Graphics.FONT_MEDIUM, spike.headline());
-        } else {
-            dc.setColor(Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
-            centered(dc, cx, h * 0.29, Graphics.FONT_SMALL, spike.status);
-        }
-        drawRichText(dc, spike.instructions(), cx, h * 0.36, w * 0.78, h * 0.44,
-            [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY] as Array<Graphics.FontDefinition>);
-    }
-
-    // Centred, word-wrapped text in the largest listed font that fits the
-    // box, with the button names START and LAP in their bars' colours.
-    private function drawRichText(dc as Dc, str as String, cx as Number, top as Float, width as Float,
-            height as Float, fonts as Array<Graphics.FontDefinition>) as Void {
-        var words = splitWords(str);
-        var font = fonts[fonts.size() - 1];
-        var lines = [] as Array<Array<String>>;
-        for (var i = 0; i < fonts.size(); i++) {
-            font = fonts[i];
-            lines = wrap(dc, words, font, width);
-            if (lines.size() * Graphics.getFontHeight(font) <= height) {
-                break;
-            }
-        }
-        var lineH = Graphics.getFontHeight(font);
-        var spaceW = dc.getTextWidthInPixels(" ", font);
-        var y = top + (height - lines.size() * lineH) / 2 + lineH / 2;
-        var justify = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
-        for (var i = 0; i < lines.size(); i++) {
-            var line = lines[i];
-            var lineW = (line.size() - 1) * spaceW;
-            for (var j = 0; j < line.size(); j++) {
-                lineW += dc.getTextWidthInPixels(line[j], font);
-            }
-            var x = cx - lineW / 2;
-            for (var j = 0; j < line.size(); j++) {
-                var word = line[j];
-                var key = 0;
-                var color = Graphics.COLOR_WHITE;
-                if (word.find("START") == 0) {
-                    key = 5;
-                    color = START_COLOR;
-                } else if (word.find("LAP") == 0) {
-                    key = 3;
-                    color = LAP_COLOR;
-                }
-                if (key > 0) {
-                    // Colour the button name, not punctuation after it.
-                    var name = word.substring(0, key) as String;
-                    dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-                    dc.drawText(x, y.toNumber(), font, name, justify);
-                    var rest = word.substring(key, word.length()) as String;
-                    dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-                    dc.drawText(x + dc.getTextWidthInPixels(name, font), y.toNumber(), font, rest, justify);
-                } else {
-                    dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-                    dc.drawText(x, y.toNumber(), font, word, justify);
-                }
-                x += dc.getTextWidthInPixels(word, font) + spaceW;
-            }
-            y += lineH;
-        }
-    }
-
-    // Greedy word wrap into lines no wider than width.
-    private function wrap(dc as Dc, words as Array<String>, font as Graphics.FontDefinition,
-            width as Float) as Array<Array<String>> {
-        var spaceW = dc.getTextWidthInPixels(" ", font);
-        var lines = [] as Array<Array<String>>;
-        var line = [] as Array<String>;
-        var lineW = 0;
-        for (var i = 0; i < words.size(); i++) {
-            var wordW = dc.getTextWidthInPixels(words[i], font);
-            if (line.size() > 0 && lineW + spaceW + wordW > width) {
-                lines.add(line);
-                line = [] as Array<String>;
-                lineW = 0;
-            }
-            lineW += (line.size() > 0 ? spaceW : 0) + wordW;
-            line.add(words[i]);
-        }
-        if (line.size() > 0) {
-            lines.add(line);
-        }
-        return lines;
-    }
-
-    // HOLE and THROWS large in a ruled box, LAST THROW smaller below.
+    // HOLE and THROWS large in a ruled box, the round total below, and any
+    // status message above in orange.
     private function drawData(dc as Dc, w as Number, h as Number) as Void {
         var spike = getSpike();
         var round = spike.round;
         var cx = w / 2;
-        drawGps(dc, cx, h * 0.075);
         if (!spike.status.equals("")) {
             dc.setColor(Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
             centered(dc, cx, h * 0.2, Graphics.FONT_TINY, spike.status);
@@ -197,77 +72,56 @@ class SpikeView extends WatchUi.View {
         // Centred left of the screen centre to stay clear of the button
         // labels on the right.
         var dx = (w * 0.44).toNumber();
-        var top = h * 0.31;
-        var bottom = h * 0.61;
+        var top = h * 0.32;
+        var bottom = h * 0.66;
         rule(dc, dx, top, w * 0.32);
         rule(dc, dx, bottom, w * 0.32);
         dc.drawLine(dx, top.toNumber(), dx, bottom.toNumber());
-        var throws = round.marksThisHole() == 0 ? null : round.throwsThisHole().toString();
-        field(dc, dx - w * 0.16, h * 0.355, h * 0.49, "HOLE", round.hole.toString(), null,
+        var recording = spike.isRecording();
+        field(dc, dx - w * 0.16, h * 0.375, h * 0.52, "HOLE", recording ? round.hole.toString() : null, null,
             Graphics.FONT_NUMBER_HOT, Graphics.COLOR_WHITE, w * 0.32 - 12);
-        field(dc, dx + w * 0.16, h * 0.355, h * 0.49, "THROWS", throws, null,
+        field(dc, dx + w * 0.16, h * 0.375, h * 0.52, "THROWS", recording ? round.throwsThisHole().toString() : null, null,
             Graphics.FONT_NUMBER_HOT, Graphics.COLOR_WHITE, w * 0.32 - 12);
-        var feet = round.lastThrowFeet();
-        field(dc, dx, h * 0.655, h * 0.745, "LAST THROW", feet == null ? null : feet.format("%d"), "ft",
-            Graphics.FONT_NUMBER_MILD, Graphics.COLOR_WHITE, w * 0.5);
-    }
-
-    private function drawTime(dc as Dc, w as Number, h as Number) as Void {
-        var cx = w / 2;
-        var now = System.getClockTime();
-        var hour = now.hour;
-        var suffix = null;
-        if (!System.getDeviceSettings().is24Hour) {
-            suffix = hour < 12 ? "AM" : "PM";
-            hour = hour % 12;
-            if (hour == 0) {
-                hour = 12;
-            }
-        }
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        centered(dc, cx, h * 0.28, Graphics.FONT_XTINY, "TIME");
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        centered(dc, cx, h * 0.48, Graphics.FONT_NUMBER_HOT, hour + ":" + now.min.format("%02d"));
-        if (suffix != null) {
-            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-            centered(dc, cx, h * 0.68, Graphics.FONT_SMALL, suffix);
+        if (recording) {
+            centered(dc, dx, h * 0.73, Graphics.FONT_XTINY, "Total " + round.totalThrows());
+        } else {
+            centered(dc, dx, h * 0.73, Graphics.FONT_XTINY, "START to begin");
         }
     }
 
-    // Throws on the hole, its tee-to-basket length and the round total.
-    private function drawSummary(dc as Dc, w as Number, h as Number, hole as Number) as Void {
+    // The throws on the current hole, or on the hole just ended until the
+    // next throw: number, type, distance and peak rotation. The last
+    // LIST_ROWS are shown.
+    private function drawList(dc as Dc, w as Number, h as Number) as Void {
         var round = getSpike().round;
-        var cx = w / 2;
+        var hole = round.hole;
+        if (round.throwsThisHole() == 0 && hole > 1) {
+            hole -= 1;
+        }
+        var list = round.throwsOn(hole);
+        var cx = (w * 0.46).toNumber();
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        centered(dc, cx, h * 0.15, Graphics.FONT_MEDIUM, "Hole " + hole);
-        field(dc, cx, h * 0.27, h * 0.39, "THROWS", round.throwsOnHole(hole).toString(), null,
-            Graphics.FONT_NUMBER_HOT, Graphics.COLOR_WHITE, w * 0.5);
-        // The box sits left of centre to stay clear of the UNDO label, and
-        // each value shrinks if needed to leave a gap at the divider.
-        var dx = (w * 0.45).toNumber();
-        var cell = w * 0.35;
-        var top = h * 0.52;
-        var bottom = h * 0.78;
-        rule(dc, dx, top, cell);
-        rule(dc, dx, bottom, cell);
-        dc.drawLine(dx, top.toNumber(), dx, bottom.toNumber());
-        var length = round.holeLengthFeet(hole);
-        field(dc, dx - cell / 2, h * 0.58, h * 0.68, "LENGTH", length == null ? null : length.format("%d"), "ft",
-            Graphics.FONT_NUMBER_MILD, Graphics.COLOR_WHITE, cell - 12);
-        field(dc, dx + cell / 2, h * 0.58, h * 0.68, "TOTAL", round.totalThrows.toString(), null,
-            Graphics.FONT_NUMBER_MILD, Graphics.COLOR_WHITE, cell - 12);
-        // "START to continue", with START in the START bar's colour.
-        var font = Graphics.FONT_XTINY;
-        var word = "START";
-        var rest = " to continue";
-        var wordW = dc.getTextWidthInPixels(word, font);
-        var left = cx - (wordW + dc.getTextWidthInPixels(rest, font)) / 2;
-        var y = (h * 0.86).toNumber();
-        var just = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
-        dc.setColor(START_COLOR, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(left, y, font, word, just);
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(left + wordW, y, font, rest, just);
+        centered(dc, w / 2, h * 0.18, Graphics.FONT_SMALL, "Hole " + hole);
+        if (list.size() == 0) {
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            centered(dc, cx, h * 0.5, Graphics.FONT_TINY, "No throws yet");
+            return;
+        }
+        var first = list.size() > LIST_ROWS ? list.size() - LIST_ROWS : 0;
+        var rowH = h * 0.09;
+        for (var k = first; k < list.size(); k++) {
+            var i = list[k];
+            var t = round.throws[i];
+            var feet = round.throwFeet(i);
+            var dps = t[7] as Number;
+            var row = (k + 1) + "  " + Round.typeName(t[5] as Number)
+                + "  " + (feet == null ? "--" : feet.format("%d") + " ft")
+                + "  " + (dps > 0 ? dps + "°/s" : "--");
+            dc.setColor(t[5] == Round.TYPE_UNCONFIRMED ? Graphics.COLOR_LT_GRAY : Graphics.COLOR_WHITE,
+                Graphics.COLOR_TRANSPARENT);
+            centered(dc, cx, h * 0.3 + (k - first) * rowH, Graphics.FONT_XTINY, row);
+        }
     }
 
     // A horizontal dark rule centred on cx.

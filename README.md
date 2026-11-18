@@ -13,17 +13,17 @@ will start as a fresh project with its own app ID.
 
 | Phase | Goal | State |
 | --- | --- | --- |
-| 0. Spike | Measure GPS accuracy and confirm platform behavior on a Fenix 7 Pro | In progress: first 9-hole field test done, refining |
+| 0. Spike | Measure GPS accuracy, confirm platform behavior and test automatic throw detection on a Fenix 7 Pro | In progress: button-marked rounds played; throw detection next |
 | 1. Watch MVP | Full round flow, summary, saved courses, resume after exit | Not started |
 | 2. Upload and web map | Rounds upload through the phone; web app shows them on a map | Not started |
 | 3. Store release | More watch models, settings, Connect IQ Store listing | Not started |
 
 What works today: the app compiles for the Fenix 7 Pro and its unit tests pass in
-the simulator. GPS capture and the compact log have been used for 9-hole rounds on
-the watch. The current button flow (START marks the tee and each lie, LAP marks the
-basket and ends the hole, with UNDO on the summary), the instruction, data and time pages, the hole summary,
-Resume later, and a change to when laps close are newer and have not yet been
-tried on the watch.
+the simulator. Button-marked rounds (GPS capture, the compact log) have been
+played on the watch; that version is in the git history. The current version
+tests automatic throw detection from the accelerometer and gyroscope: each throw
+is detected, recorded where it was thrown from and confirmed with its type, and
+LAP marks the basket. It has not yet been tried on the watch.
 
 ## Documentation
 
@@ -38,10 +38,11 @@ discpoc/                 Connect IQ project
   resources/             Strings, launcher icon, custom activity fields
   source/
     SpikeApp.mc          App entry point
-    Spike.mc             Ties round, GPS and activity recording together; writes the log
+    Spike.mc             Ties round, GPS, throw detection and recording together; writes the log
     Round.mc             Round state and distance math (no display or sensor calls)
-    Tracker.mc           GPS: latest fix, and averaging over a capture window
-    SpikeView.mc         The pages (instructions, data, time) and hole summary
+    Tracker.mc           GPS: latest fix
+    ThrowDetector.mc     Finds throws in accelerometer and gyroscope data
+    SpikeView.mc         The pages (data, throw list)
     SpikeDelegate.mc     Button handling and page navigation
     SpikeMenuDelegate.mc Menus and confirmations
     RoundTest.mc         Unit tests

@@ -10,28 +10,38 @@ class SpikeMenuDelegate extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
-        if (id == :undo) {
+        if (id == :delete) {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
-            getSpike().undo();
-        } else if (id == :endHole) {
+            getSpike().deleteLastThrow();
+        } else if (id == :reopen) {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
-            getSpike().endHole();
-        } else if (id == :gps) {
-            getSpike().tracker.toggleMode();
-            getSpike().logMode();
-            WatchUi.popView(WatchUi.SLIDE_DOWN);
+            getSpike().reopenHole();
+        } else if (id == :raw) {
+            getSpike().toggleRawLogging();
         } else if (id == :save) {
             WatchUi.switchToView(new WatchUi.Confirmation("Save round?"), new EndRoundDelegate(:save), WatchUi.SLIDE_IMMEDIATE);
-        } else if (id == :pause) {
-            WatchUi.switchToView(new WatchUi.Confirmation("Resume later?"), new EndRoundDelegate(:pause), WatchUi.SLIDE_IMMEDIATE);
         } else if (id == :discard) {
             WatchUi.switchToView(new WatchUi.Confirmation("Discard round?"), new EndRoundDelegate(:discard), WatchUi.SLIDE_IMMEDIATE);
+        } else {
+            WatchUi.popView(WatchUi.SLIDE_DOWN);
+            handleDebug(id);
         }
+    }
+
+    (:debug)
+    private function handleDebug(id as Object?) as Void {
+        if (id == :simulate) {
+            getSpike().simulateThrow();
+        }
+    }
+
+    (:release)
+    private function handleDebug(id as Object?) as Void {
     }
 
 }
 
-// Confirms :save, :discard or :pause and then carries it out.
+// Confirms :save or :discard and then carries it out.
 class EndRoundDelegate extends WatchUi.ConfirmationDelegate {
 
     private var _action as Symbol;
@@ -43,29 +53,9 @@ class EndRoundDelegate extends WatchUi.ConfirmationDelegate {
 
     function onResponse(response as WatchUi.Confirm) as Boolean {
         if (response == WatchUi.CONFIRM_YES) {
-            if (_action == :pause) {
-                getSpike().pauseRound();
-            } else {
-                getSpike().endRound(_action == :save);
-            }
+            getSpike().endRound(_action == :save);
         }
         return true;
-    }
-
-}
-
-// After every ninth hole: play on or end the round. BACK plays on.
-class NinthHoleDelegate extends WatchUi.Menu2InputDelegate {
-
-    function initialize() {
-        Menu2InputDelegate.initialize();
-    }
-
-    function onSelect(item as WatchUi.MenuItem) as Void {
-        WatchUi.popView(WatchUi.SLIDE_DOWN);
-        if (item.getId() == :save) {
-            getSpike().endRound(true);
-        }
     }
 
 }
