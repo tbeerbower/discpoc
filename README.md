@@ -19,9 +19,11 @@ will start as a fresh project with its own app ID.
 | 3. Store release | More watch models, settings, Connect IQ Store listing | Not started |
 
 What works today: the app compiles for the Fenix 7 Pro and its unit tests pass in
-the simulator. The button flow and GPS capture were used for a 9-hole round on the
-watch. The screen layout, on-watch help and compact log format were changed after
-that round and have not yet been tried on the watch.
+the simulator. GPS capture and the compact log have been used for 9-hole rounds on
+the watch. The current button flow (START marks the tee and each lie, LAP marks the
+basket and ends the hole, with UNDO on the summary), the instruction, data and time pages, the hole summary,
+Resume later, and a change to when laps close are newer and have not yet been
+tried on the watch.
 
 ## Documentation
 
@@ -39,10 +41,9 @@ discpoc/                 Connect IQ project
     Spike.mc             Ties round, GPS and activity recording together; writes the log
     Round.mc             Round state and distance math (no display or sensor calls)
     Tracker.mc           GPS: latest fix, and averaging over a capture window
-    SpikeView.mc         The main screen
-    HelpView.mc          Context help shown by the DOWN button
-    SpikeDelegate.mc     Button handling
-    SpikeMenuDelegate.mc Menu and confirmation handling
+    SpikeView.mc         The pages (instructions, data, time) and hole summary
+    SpikeDelegate.mc     Button handling and page navigation
+    SpikeMenuDelegate.mc Menus and confirmations
     RoundTest.mc         Unit tests
 docs/                    User guide
 ```

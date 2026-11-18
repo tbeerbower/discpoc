@@ -10,9 +10,9 @@ testing.
 - [Before you start](#before-you-start)
 - [Buttons at a glance](#buttons-at-a-glance)
 - [Playing a round](#playing-a-round)
-- [The screen](#the-screen)
+- [The pages](#the-pages)
 - [The menu](#the-menu)
-- [If the app closes mid-round](#if-the-app-closes-mid-round)
+- [Pausing and resuming](#pausing-and-resuming)
 - [After the round](#after-the-round)
 - [The log file](#the-log-file)
 - [Known limitations](#known-limitations)
@@ -29,94 +29,134 @@ testing.
 
 | Button | Before the round | During the round |
 | --- | --- | --- |
-| START (top right) | Starts the round and the recording | Marks the tee, then each lie |
-| BACK/LAP (bottom right) | Exits the app | Marks the basket and finishes the hole |
-| DOWN (bottom left) | Shows help | Shows help for the current step |
-| UP, long press (middle left) | Opens the menu | Opens the menu |
+| START (top right) | Starts the round and marks the first tee, or resumes a paused round | Marks the tee, then your lie after every throw that misses the basket |
+| BACK/LAP (bottom right) | Exits the app | Marks the basket and ends the hole. On the hole summary, **UNDO** reopens the hole |
+| UP (middle left) | Opens the menu | Opens the menu |
+| DOWN (bottom left) | Next page | Next page |
 
-A tap on the touchscreen acts like START, and a swipe up acts like DOWN.
+A swipe up or a tap acts like DOWN, and a swipe down goes back one page. Tapping
+the screen never marks anything; on the hole summary it closes the summary.
+
+The screen shows a coloured bar beside each button that does something at that
+moment, with a word saying what it will do (see [The pages](#the-pages)).
 
 ## Playing a round
 
-The button flow below was used for a 9-hole field test. The screen layout, hints
-and help described here were changed after that test and are *not yet verified on
-the watch*.
+*Not yet verified on the watch.* This flow replaced the one used for the first
+field tests.
 
 1. **Open the app.** Press START from the watch face and choose **Disc Golf Spike**.
-2. **Start the round.** Press START. The watch vibrates and the screen shows
-   **HOLE 1**, with **THROW** and **LAST THROW** as `--`. Recording has begun.
-3. **Mark the tee.** Stand on the tee pad and press START.
-   - The watch gives a short vibration and shows **HOLD STILL** with a countdown
-     from 5.
-   - Stand still until a second, longer vibration. **THROW** now shows 1.
-4. **Throw, then mark your lie.** Walk to your disc, stand behind it and press
-   START. After the hold-still countdown, **THROW** goes up by one and **LAST
-   THROW** shows the distance of the throw you just made.
-5. **Repeat** step 4 for each throw, including putts.
-6. **Finish the hole.** When the disc is in the basket, stand at the basket and
-   press BACK/LAP. After the countdown, **LAST THROW** shows the distance of the
-   final throw, **HOLE** goes up by one, and the hint line shows your score for
-   the hole you just finished (for example **Hole 8: 3 throws**).
-7. **End the round.** Long-press UP, choose **End and save**, and confirm.
-
-The number under **THROW** is the throw you are on. When you hole out, it is your
-score for the hole.
+   The screen tells you what to do next. Wait for the GPS dot to turn green.
+2. **Mark the first tee.** Stand on the tee and press START. This starts the round
+   and the recording. The watch gives a short buzz: the mark is stored at once,
+   from the GPS position at the moment you pressed.
+3. **Throw, then mark where it landed.** Walk to your disc and stand at it.
+   - Not in the basket: press START to mark your lie. The data page
+     shows the distance of that throw. Repeat this step.
+   - In the basket: stand at the basket and press BACK/LAP. The watch marks the
+     basket and ends the hole.
+4. **Read the hole summary.** It shows your throws on the hole, its length from tee
+   to basket, and your total for the round. Press START, DOWN or touch the screen
+   to close it; it closes by itself after 30 seconds. The press only closes the
+   summary, so it never marks the next tee.
+5. **Pressed LAP by mistake?** Press BACK/LAP again on the summary (the yellow bar
+   reads **UNDO**). The hole is reopened and the mark you just made is kept as
+   your lie, so carry on with your next throw.
+6. **Pressed START at the basket by mistake?** The basket is already marked, so
+   don't mark it again: press UP and choose **End hole here**. The hole ends with
+   your last mark as the basket and the summary appears.
+7. **After holes 9, 18, 27 and so on**, the watch asks whether to play the next hole
+   or **End and save**. BACK plays on.
+8. **To end the round at any other time**, press UP, choose **End and save**, and
+   confirm.
 
 ### Tips
 
-- Stay put for the whole countdown. If you walk off early, the mark is averaged
-  along your path and the distance will be wrong.
-- If you press BACK/LAP before marking the tee, the watch shows **Mark the tee
-  first** and does nothing.
+- Press START while standing at your disc, not while walking up to it. You can
+  move off as soon as the watch buzzes.
+- Pressed START by mistake? Use **Undo last mark** in the menu.
+- Closed the summary before you could undo a mistaken LAP? Choose **Undo last mark**
+  in the menu before you mark the next tee. It reopens the hole the same way.
 - If the watch shows **No GPS fix**, the mark was not saved. Wait for the GPS dot
   to turn green and press again.
 
-## The screen
+## The pages
+
+Press DOWN or swipe up to move through the pages: instructions, data, time, and
+back to instructions. A swipe down goes back one page.
+
+START and BACK/LAP work the same way on the instruction and data pages, so you can
+stay on whichever you prefer. On the time page they return to the instruction page
+without marking anything.
+
+| Page | Shows |
+| --- | --- |
+| Instructions | The GPS dot, the hole number, and what to do next, for example "Make your 2nd throw, then stand at your disc and press START to mark your lie, or LAP if it's in the basket." Messages such as **No GPS fix** replace the hole number in orange |
+| Data | The GPS dot, **HOLE** and **THROWS** large, and **LAST THROW** below, set slightly left of centre to leave room for the button labels |
+| Time | The time of day, in the watch's 12- or 24-hour setting |
+
+On the data page:
 
 | Item | Meaning |
 | --- | --- |
-| GPS dot (top) | Green: usable or better. Yellow: poor. Red: no usable fix |
-| HOLE | The hole you are playing. It goes up only when a basket is marked |
-| THROW | The throw you are on. `--` until the tee is marked |
-| LAST THROW | Distance in feet of the last completed throw. `--` at the start of the round and again once the next tee is marked |
-| HOLD STILL | Replaces LAST THROW while a mark is being taken; counts down from 5 |
-| Hint lines (bottom) | What the buttons do right now, or a message such as **No GPS fix** |
-| Blue bar and **?** (lower left) | Marks the DOWN button, which shows help |
+| HOLE | The hole you are playing. It goes up when you end a hole |
+| THROWS | Throws marked so far on this hole. `--` until the tee is marked, then 0. Once the basket is marked it is your score for the hole |
+| LAST THROW | Distance in feet of the most recent throw. `--` until the first throw is marked, and again once the next tee is marked |
 
-### Help
+Two screens replace whichever page you are on:
 
-Press DOWN at any time for a fuller explanation of the current step, for example
-"Stand on the tee pad for hole 3 and press START to mark it before your first
-throw." Press any button to close it.
+| Screen | When |
+| --- | --- |
+| Hole summary | After you end a hole: throws on the hole, its straight-line length from tee to basket, and the round total. LAP reopens the hole (**UNDO**); any other button or a touch closes it |
+
+Beside the buttons:
+
+| Indicator | Meaning |
+| --- | --- |
+| Green bar (upper right) | START does something now. On the data page a label says what: **MARK TEE**, **MARK LIE** or **RESUME** |
+| Yellow bar (lower right) | BACK/LAP does something now. On the data page: **EXIT** before the round, **IN BASKET** once the tee is marked |
+| Grey bar and three dots (left) | Press UP for the menu. Always shown |
+
+On the instruction page the bars have no labels. Instead the text names the
+buttons in the same colours: **START** in green and **LAP** in yellow.
+
+A coloured bar is shown only while its button does something. There is no yellow
+bar before the first throw of a hole is marked.
 
 ## The menu
 
-Long-press UP to open it.
+Press UP on any page to open it.
 
 | Item | What it does |
 | --- | --- |
-| Undo last throw | Removes the most recent throw on the current hole |
+| Undo last mark | Removes the most recent mark. With no mark on the current hole yet, it reopens the hole you just ended, as long as the next tee is not marked |
+| End hole here | Shown once a throw is marked. Ends the hole with your last mark as the basket, for when you marked the basket with START |
 | End and save | Ends the round and saves the activity, after a confirmation |
+| Resume later | Pauses the round, after a confirmation. The activity recorded so far is saved and the round is kept on the watch, so you can leave the app and continue later |
 | Discard round | Ends the round without saving, after a confirmation |
 | GPS mode | Switches between multi-band and GPS-only satellite modes |
 
 Before a round starts, the menu shows only **GPS mode**, plus **Discard stored
-round** if an unfinished round was found.
+round** if a paused or unfinished round was found.
 
-## If the app closes mid-round
+## Pausing and resuming
 
 *Not yet verified on the watch.*
 
-The app saves its state after every mark. If it closes during a round, open it
-again: the screen shows the hole you were on and **Resume: START**. Press START to
-continue from the same hole and throw number.
+Choose **Resume later** from the menu to pause. The screen shows **Round paused**
+and the green bar reads **RESUME**. You can press BACK/LAP to leave the app. When
+you open it again, press START to continue from the same hole.
 
-The recording itself does not continue across a restart. A resumed round starts a
-new activity recording, so the saved activity covers only the part after the
-resume.
+The app also saves its state after every mark, so the same resume screen appears
+if the app closes during a round for any other reason.
 
-To abandon the stored round instead, long-press UP and choose **Discard stored
-round**.
+The recording does not continue across a pause. The part before the pause and the
+part after it are saved as two separate activities.
+
+To abandon a paused round instead, press UP and choose **Discard stored round**.
+
+A round paused with an earlier version of the app cannot be resumed by this one.
+Finish or discard it before installing a new build.
 
 ## After the round
 
@@ -126,7 +166,9 @@ A saved round syncs to Garmin Connect like any other activity. It should appear 
 a Disc Golf activity with:
 
 - the GPS track, time and heart rate
-- one lap per hole, with a **Throws** value for each lap
+- one lap per hole, with a **Throws** value for each lap. A lap runs from one tee
+  mark to the next, so it includes the walk to the next tee. Laps are not started
+  by BACK/LAP, so that ending the round does not leave an empty last lap
 - a **Total Throws** value in the activity summary
 
 The per-throw distances are not yet in the activity. For the spike they can only be
@@ -148,7 +190,7 @@ raised. To keep a whole round:
 2. After the round, copy **both** `discpoc.TXT` and `discpoc.BAK` to your computer
    with OpenMTP. The `.BAK` file holds the earlier part.
 
-A mark takes about 90 bytes, so an 18-hole round should fit in the two files. A
+A mark takes about 110 bytes with its `F` line, so an 18-hole round should fit in the two files. A
 discarded practice round uses the same space, so empty the log again before
 starting over.
 
@@ -156,33 +198,40 @@ starting over.
 
 ```
 E,STARTED,1794674000,1,0,81.5,762584,multi-band
-M,8,2,1794674353,40.1782825,-75.0336045,4,168 -1,195 -134,97 -166,90 -396,3 -509
+M,8,4,1794674353,40.1782825,-75.0336045,4
+F,8,4,168 -1,195 -134,97 -166,90 -396,3 -509
 H,8,3,22,80.9,761504
 ```
 
 | Line | Fields |
 | --- | --- |
-| `E` | Event (`LAUNCH`, `STARTED`, `RESUMED`, `SAVED`, `DISCARDED`, `MODE`), time, current hole, total throws, battery %, free memory in bytes, satellite mode |
-| `M` | A mark: hole, throw (`0` is the basket), time of the last fix, latitude and longitude at the button press, worst GPS quality (0 none to 4 good), then one pair per captured fix |
-| `H` | Hole completed: hole, throws on it, total throws, battery %, free memory |
-| `U` | Undo: hole, throws now marked on it |
+| `E` | Event (`LAUNCH`, `STARTED`, `RESUMED`, `PAUSED`, `SAVED`, `DISCARDED`, `MODE`), time, current hole, total throws, battery %, free memory in bytes, satellite mode |
+| `M` | A mark: hole, mark number on the hole (`1` is the tee), time of the fix, latitude and longitude at the button press, GPS quality (0 none to 4 good) |
+| `F` | Fixes after a mark, for accuracy analysis only: hole, mark number, then one pair per fix |
+| `H` | Hole ended (BACK/LAP or End hole here): hole, throws on it, total throws, battery %, free memory |
+| `U` | Undo: hole, marks now on it. A `U` line for the previous hole means it was reopened |
 
-Mark *n* on a hole is where throw *n* was made from, so mark 1 is the tee. Each
-pair at the end of an `M` line is one fix from the hold-still window, written as
-its latitude and longitude offset from the button-press position in units of
-0.0000001 degree (about 1.1 cm of latitude). Fixes are one second apart. Times are
+Mark 1 on a hole is the tee and each later mark is where a throw landed, so the
+basket is the last `M` line for a hole before its `H` line. Logs written before
+this flow was introduced used `0` for the basket instead. An `F` line holds up
+to 5 fixes taken in the seconds after a mark, each written as its latitude and
+longitude offset from the mark in units of 0.0000001 degree (about 1.1 cm of
+latitude). They are not used for distances, and the player may already be
+walking. Fixes are one second apart. In logs from before the countdown was
+removed, these pairs were on the end of the `M` line, taken while the player
+stood still, and the mark was their average. Times are
 seconds since 1 January 1970 UTC.
 
 ## Known limitations
 
 These apply to the spike and are expected to change in Phase 1.
 
-- A completed hole cannot be undone.
+- A hole can be reopened only until the next tee is marked.
 - There is no way to add a penalty stroke or correct a throw count.
 - There is no end-of-round summary screen on the watch.
 - The log file keeps only the most recent 5 to 10 KB (see [The log file](#the-log-file)).
 - Courses are not named or saved, and there is no par.
 - Distances are shown in feet only.
-- A stray tap on the touchscreen marks a throw, and a swipe up opens help.
-- Short distances, such as putts, are within GPS error and should be read as
-  approximate.
+- A paused and resumed round is saved as two activities.
+- Every position is a single GPS fix, so distances are estimates. Expect errors of
+  10 to 30 feet; short distances, such as putts, are within GPS error.

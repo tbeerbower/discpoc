@@ -127,6 +127,21 @@ class Tracker {
         }
     }
 
+    // Ends a capture in progress now, calling back with the fixes so far.
+    function flush() as Void {
+        if (_capture != null) {
+            finish();
+        }
+    }
+
+    // Abandons a capture in progress without calling back.
+    function cancel() as Void {
+        _timer.stop();
+        _capture = null;
+        _done = null;
+        _single = null;
+    }
+
     function onTimeout() as Void {
         finish();
     }

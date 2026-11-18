@@ -4,150 +4,306 @@ import Toybox.Attention;
 import Toybox.FitContributor;
 import Toybox.Lang;
 import Toybox.Math;
+import Toybox.Position;
 import Toybox.System;
 import Toybox.Time;
+import Toybox.Timer;
 import Toybox.WatchUi;
 
 // Ties the round, the GPS and the activity recording together, supplies the
-// on-screen prompts, and writes the log lines the field protocol needs.
+// on-screen text, and writes the log lines the field protocol needs.
+//
+// START marks the tee and then every lie. LAP marks the basket and ends the
+// hole. On the hole summary LAP reopens the hole, keeping the basket mark as
+// a lie; the menu's "End hole here" ends a hole whose basket was marked with
+// START.
 //
 // Log lines are kept short because the watch caps the log file at about 5 KB
 // (plus one .BAK of the same size):
-//   E,<event>,<epoch>,<hole>,<total throws>,<battery %>,<free bytes>,<gps mode>
-//   M,<hole>,<throw, 0 = basket>,<epoch of last fix>,<lat>,<lon>,<worst quality>,<dLat dLon>,...
-//   H,<hole completed>,<throws on it>,<total throws>,<battery %>,<free bytes>
-//   U,<hole>,<throws now marked on it>
-// In an M line, lat/lon is the fix that was current at the button press and
-// each "dLat dLon" pair is one captured fix as an offset from it in units of
-// 0.0000001 degree.
+//   E,<event: LAUNCH STARTED RESUMED PAUSED SAVED DISCARDED MODE>,<epoch>,<hole>,<total throws>,<battery %>,<free bytes>,<gps mode>
+//   M,<hole>,<mark number, 1 = tee>,<epoch of fix>,<lat>,<lon>,<quality>
+//   F,<hole>,<mark number>,<dLat dLon>,...
+//   H,<hole ended>,<throws on it>,<total throws>,<battery %>,<free bytes>
+//   U,<hole>,<marks now on it>
+// A mark is the latest fix at the button press, stored at once. The next few
+// fixes after it are logged in an F line for accuracy analysis only, each as
+// an offset from the mark in units of 0.0000001 degree; they are not used and
+// the player need not stand still for them. The basket of a hole is its last
+// M line before its H line.
 class Spike {
     const LAP_THROWS_FIELD_ID = 0;
     const TOTAL_THROWS_FIELD_ID = 1;
+    const SUMMARY_MS = 30000;
+    // A fix older than this is not used for a mark.
+    const FIX_MAX_AGE_S = 3;
 
     var round as Round;
     var tracker as Tracker;
     var status as String = "";
     var resumed as Boolean = false;
-    // Distance of the last completed throw in feet, between averaged marks.
-    // Null until a lie is marked, and again once the next tee is marked.
-    var lastFeet as Float?;
+    // The hole whose summary is on screen, or null.
+    var summaryHole as Number?;
 
     private var _session as ActivityRecording.Session?;
     private var _lapThrows as FitContributor.Field?;
     private var _totalThrows as FitContributor.Field?;
-    private var _basketPending as Boolean = false;
+    // The mark whose follow-up fixes are being collected for the F line.
+    private var _followHole as Number = 0;
+    private var _followMark as Number = 0;
+    private var _followBase as Fix?;
+    // True after a hole ends until the next tee is marked. The lap for a hole
+    // is closed at the next tee rather than at LAP, so that ending the round
+    // after the last hole does not leave an empty trailing lap, and so that
+    // the hole can still be reopened with Undo.
+    private var _lapPending as Boolean = false;
+    private var _summaryTimer as Timer.Timer?;
 
     function initialize() {
         round = new Round();
         tracker = new Tracker(method(:onFix));
         resumed = round.load();
-        if (resumed) {
-            status = "Resume: START";
-        }
         logEvent("LAUNCH");
-    }
-
-    // Two short lines for the bottom of the main screen.
-    function hintLines() as Array<String> {
-        if (_session == null) {
-            return [resumed ? "START: resume" : "START: begin round", ""];
-        }
-        if (tracker.isCapturing()) {
-            return ["Wait for the buzz", ""];
-        }
-        if (round.throwsThisHole() == 0) {
-            var first = "Stand on tee pad";
-            if (round.hole > 1) {
-                var n = round.throwsOnHole(round.hole - 1);
-                first = "Hole " + (round.hole - 1) + ": " + n + (n == 1 ? " throw" : " throws");
-            }
-            return [first, "START: mark tee"];
-        }
-        return ["START: mark lie", "LAP: in basket"];
-    }
-
-    // Longer help for the current situation, shown by the DOWN button.
-    function helpText() as String {
-        if (_session == null) {
-            if (resumed) {
-                return "An unfinished round was found. Press START to continue at hole " + round.hole
-                    + ". Hold UP for the menu to discard it.";
-            }
-            return "Press START to begin a round. Recording starts right away. Hold UP for the menu.";
-        }
-        if (tracker.isCapturing()) {
-            return "Stand still until the watch buzzes. It is averaging your GPS position.";
-        }
-        var n = round.throwsThisHole();
-        if (n == 0) {
-            return "Stand on the tee pad for hole " + round.hole
-                + " and press START to mark it before your first throw.";
-        }
-        return "After throw " + n + ", stand behind your disc and press START to mark your lie."
-            + " If it is in the basket, stand at the basket and press LAP.";
     }
 
     function isRecording() as Boolean {
         return _session != null;
     }
 
+    // Short heading for the instruction page.
+    function headline() as String {
+        if (_session == null && resumed) {
+            return "Round paused";
+        }
+        return "Hole " + round.hole;
+    }
+
+    // What to do next, for the instruction page.
+    function instructions() as String {
+        if (_session == null) {
+            if (resumed) {
+                return "Press START to continue at hole " + round.hole
+                    + ", or press UP to discard the round. Press LAP to exit.";
+            }
+            if (tracker.last == null) {
+                return "Waiting for GPS. When the dot turns green, stand on the tee and press START. Press LAP to exit.";
+            }
+            return "Stand on the tee and press START to begin the round and mark the tee. Press LAP to exit.";
+        }
+        var marks = round.marksThisHole();
+        if (marks == 0) {
+            return "Stand on the tee and press START to mark it.";
+        }
+        return "Make your " + Round.ordinal(marks)
+            + " throw, then stand at your disc and press START to mark your lie, or LAP if it's in the basket.";
+    }
+
+    // What START does right now, as a label for its indicator on the data
+    // page (one or two words, shown one per line). Null when it does nothing.
+    function startLabel() as String? {
+        if (_session == null) {
+            return resumed ? "RESUME" : "MARK TEE";
+        }
+        return round.marksThisHole() == 0 ? "MARK TEE" : "MARK LIE";
+    }
+
+    // What BACK/LAP does right now. Null when the button does nothing.
+    function lapLabel() as String? {
+        if (_session == null) {
+            return "EXIT";
+        }
+        return round.marksThisHole() == 0 ? null : "IN BASKET";
+    }
+
     function onFix() as Void {
         WatchUi.requestUpdate();
     }
 
-    // START button: begins (or resumes) the round, then marks throws.
+    // START: begins the round with the first tee mark, resumes a paused
+    // round, or marks the tee or where a throw landed.
     function onStartPressed() as Void {
-        if (tracker.isCapturing()) {
+        if (summaryHole != null) {
             return;
         }
         if (_session == null) {
+            if (resumed) {
+                beginSession();
+                return;
+            }
+            if (freshFix() == null) {
+                noFix();
+                return;
+            }
             beginSession();
-            return;
         }
-        _basketPending = false;
-        requestMark();
+        mark();
     }
 
-    // BACK/LAP button. Returns false to let the app exit.
+    // BACK/LAP: marks the basket and ends the hole. Returns false to let the
+    // app exit.
     function onBackPressed() as Boolean {
         if (_session == null) {
             return false;
         }
-        if (tracker.isCapturing()) {
+        if (summaryHole != null) {
             return true;
         }
-        if (round.throwsThisHole() == 0) {
+        if (round.marksThisHole() == 0) {
             status = "Mark the tee first";
             buzz(400);
             WatchUi.requestUpdate();
             return true;
         }
-        _basketPending = true;
-        requestMark();
+        if (mark()) {
+            endHole();
+        }
         return true;
     }
 
+    // Ends the current hole, taking its last mark as the basket. Also used by
+    // the menu when the basket was marked with START.
+    function endHole() as Void {
+        var ended = round.hole;
+        var throws = round.throwsThisHole();
+        if (!round.endHole()) {
+            return;
+        }
+        var lap = _lapThrows;
+        if (lap != null) {
+            lap.setData(throws);
+        }
+        _lapPending = true;
+        round.save();
+        var stats = System.getSystemStats();
+        System.println("H," + ended + "," + throws + "," + round.totalThrows
+            + "," + stats.battery.format("%.1f") + "," + stats.freeMemory);
+        status = "";
+        showSummary(ended);
+        buzz(500);
+    }
+
+    // Removes the last mark, or reopens the hole just ended if its next tee
+    // is not marked yet.
     function undo() as Void {
-        if (round.undoThrow()) {
-            round.save();
-            lastFeet = null;
-            status = "Undone";
-            System.println("U," + round.hole + "," + round.throwsThisHole());
+        if (round.undoMark()) {
+            status = "Mark removed";
+        } else if (_lapPending && round.reopenHole()) {
+            _lapPending = false;
+            status = "Hole " + round.hole + " reopened";
         } else {
             status = "Nothing to undo";
+            WatchUi.requestUpdate();
+            return;
         }
+        var lap = _lapThrows;
+        if (lap != null) {
+            lap.setData(round.throwsThisHole());
+        }
+        var total = _totalThrows;
+        if (total != null) {
+            total.setData(round.totalThrows);
+        }
+        round.save();
+        System.println("U," + round.hole + "," + round.marksThisHole());
         WatchUi.requestUpdate();
     }
 
+    // LAP on the hole summary: the hole was ended by mistake. Reopens it with
+    // the basket mark kept as a lie.
+    function undoHoleEnd() as Void {
+        dismissSummary(false);
+        undo();
+    }
+
+    // Called before the menu opens: closes the hole summary, so menu actions
+    // never race with it.
+    function prepareMenu() as Void {
+        dismissSummary(false);
+    }
+
     function endRound(save as Boolean) as Void {
+        tracker.flush();
+        dismissSummary(false);
+        closeSession(save);
+        logEvent(save ? "SAVED" : "DISCARDED");
+        status = (save ? "Saved: " : "Discarded: ") + round.holesCompleted() + " holes";
+        round.active = false;
+        round.clearStored();
+        resumed = false;
+        buzz(600);
+        WatchUi.requestUpdate();
+    }
+
+    // "Resume later": saves the activity recorded so far and keeps the round
+    // in storage, so START continues it at the same hole, now or after the
+    // app has been closed. The rest of the round is recorded as a second
+    // activity.
+    function pauseRound() as Void {
+        if (_session == null) {
+            return;
+        }
+        tracker.flush();
+        dismissSummary(false);
+        closeSession(true);
+        round.save();
+        resumed = true;
+        status = "";
+        logEvent("PAUSED");
+        buzz(600);
+        WatchUi.requestUpdate();
+    }
+
+    // Hole summary, closed by any button, a touch, or after 30 seconds.
+    private function showSummary(h as Number) as Void {
+        summaryHole = h;
+        var timer = new Timer.Timer();
+        timer.start(method(:onSummaryTimeout), SUMMARY_MS, false);
+        _summaryTimer = timer;
+        WatchUi.requestUpdate();
+    }
+
+    function onSummaryTimeout() as Void {
+        dismissSummary(true);
+    }
+
+    // Closes the hole summary. After every ninth hole, offerEnd asks whether
+    // to end the round or play on.
+    function dismissSummary(offerEnd as Boolean) as Void {
+        var h = summaryHole;
+        if (h == null) {
+            return;
+        }
+        var timer = _summaryTimer;
+        if (timer != null) {
+            timer.stop();
+        }
+        _summaryTimer = null;
+        summaryHole = null;
+        WatchUi.requestUpdate();
+        if (offerEnd && h % 9 == 0 && _session != null) {
+            var menu = new WatchUi.Menu2({ :title => h + " holes done" });
+            menu.addItem(new WatchUi.MenuItem("Play hole " + (h + 1), null, :continue, null));
+            menu.addItem(new WatchUi.MenuItem("End and save", null, :save, null));
+            WatchUi.pushView(menu, new NinthHoleDelegate(), WatchUi.SLIDE_UP);
+        }
+    }
+
+    private function noFix() as Void {
+        status = "No GPS fix";
+        buzz(400);
+        WatchUi.requestUpdate();
+    }
+
+    private function closeSession(save as Boolean) as Void {
         var session = _session;
         if (session != null) {
             var total = _totalThrows;
             if (total != null) {
                 total.setData(round.totalThrows);
             }
+            // With no hole in progress the open lap is still the last ended
+            // hole, and its throw count is already set.
             var lap = _lapThrows;
-            if (lap != null) {
+            if (lap != null && round.marksThisHole() > 0) {
                 lap.setData(round.throwsThisHole());
             }
             session.stop();
@@ -158,16 +314,9 @@ class Spike {
             }
         }
         _session = null;
+        _lapPending = false;
         _lapThrows = null;
         _totalThrows = null;
-        logEvent(save ? "SAVED" : "DISCARDED");
-        status = (save ? "Saved: " : "Discarded: ") + round.holesCompleted() + " holes";
-        round.active = false;
-        round.clearStored();
-        resumed = false;
-        lastFeet = null;
-        buzz(600);
-        WatchUi.requestUpdate();
     }
 
     private function beginSession() as Void {
@@ -196,80 +345,76 @@ class Spike {
         WatchUi.requestUpdate();
     }
 
-    private function requestMark() as Void {
-        if (tracker.last == null) {
-            status = "No GPS fix";
-            buzz(400);
-        } else {
-            status = "Hold still";
-            buzz(100);
-            tracker.capture(method(:onCaptured));
+    // The latest fix, if it is recent and good enough to mark with.
+    private function freshFix() as Fix? {
+        var fix = tracker.last;
+        if (fix == null || fix.quality < Position.QUALITY_POOR
+                || Time.now().value() - fix.ts > FIX_MAX_AGE_S) {
+            return null;
         }
-        WatchUi.requestUpdate();
+        return fix;
     }
 
-    function onCaptured(single as Fix?, fixes as Array<Fix>) as Void {
-        if (fixes.size() == 0) {
-            status = "No GPS fix";
-            buzz(400);
-            WatchUi.requestUpdate();
-            return;
+    // Stores the latest fix as the next mark on this hole, with a short buzz.
+    // Returns false, with "No GPS fix" shown, when there is no usable fix.
+    private function mark() as Boolean {
+        var fix = freshFix();
+        if (fix == null) {
+            noFix();
+            return false;
         }
-        var avg = Fix.average(fixes, fixes.size());
-        var base = single != null ? single : fixes[0];
-        var throwLabel = _basketPending ? 0 : round.throwNum;
-        System.println(markLine(round.hole, throwLabel, base, fixes));
+        var markNum = round.marksThisHole() + 1;
+        System.println(markLine(round.hole, markNum, fix));
+        // Log the fixes that follow this mark, for analysis only. A capture
+        // still running for the previous mark is written out first.
+        tracker.flush();
+        _followHole = round.hole;
+        _followMark = markNum;
+        _followBase = fix;
+        tracker.capture(method(:onFollowUp));
 
-        // Distance of the throw that ended here; null when this is the tee.
-        var feet = null;
-        var prev = round.lastThrowMark();
-        if (prev != null) {
-            feet = Round.metersToFeet(Round.distanceM(prev[2] as Double, prev[3] as Double, avg.lat, avg.lon));
+        var session = _session;
+        if (_lapPending && session != null) {
+            session.addLap();
         }
-
-        if (_basketPending) {
-            var holed = round.hole;
-            var throws = round.throwsThisHole();
-            var lap = _lapThrows;
-            if (lap != null) {
-                lap.setData(throws);
-            }
-            round.completeHole(avg.lat, avg.lon, avg.quality, avg.ts);
-            var session = _session;
-            if (session != null) {
-                session.addLap();
-            }
-            var stats = System.getSystemStats();
-            System.println("H," + holed + "," + throws + "," + round.totalThrows
-                + "," + stats.battery.format("%.1f") + "," + stats.freeMemory);
-        } else {
-            round.addThrow(avg.lat, avg.lon, avg.quality, avg.ts);
+        _lapPending = false;
+        round.addMark(fix.lat, fix.lon, fix.quality, fix.ts);
+        var lap = _lapThrows;
+        if (lap != null) {
+            lap.setData(round.throwsThisHole());
         }
         var total = _totalThrows;
         if (total != null) {
             total.setData(round.totalThrows);
         }
-        lastFeet = feet;
-        _basketPending = false;
         round.save();
         status = "";
-        buzz(250);
+        buzz(150);
         WatchUi.requestUpdate();
+        return true;
     }
 
-    // One compact log line for a mark; see the format notes at the top.
-    static function markLine(hole as Number, throwLabel as Number, base as Fix, fixes as Array<Fix>) as String {
-        var worst = base.quality;
-        var deltas = "";
-        for (var i = 0; i < fixes.size(); i++) {
-            var f = fixes[i];
-            if (f.quality < worst) {
-                worst = f.quality;
-            }
-            deltas += "," + offset(f.lat, base.lat) + " " + offset(f.lon, base.lon);
+    function onFollowUp(single as Fix?, fixes as Array<Fix>) as Void {
+        var base = _followBase;
+        _followBase = null;
+        if (base != null && fixes.size() > 0) {
+            System.println(fixLine(_followHole, _followMark, base, fixes));
         }
-        return "M," + hole + "," + throwLabel + "," + fixes[fixes.size() - 1].ts
-            + "," + base.lat.format("%.7f") + "," + base.lon.format("%.7f") + "," + worst + deltas;
+    }
+
+    // The log line for a mark; see the format notes at the top.
+    static function markLine(hole as Number, markNum as Number, fix as Fix) as String {
+        return "M," + hole + "," + markNum + "," + fix.ts
+            + "," + fix.lat.format("%.7f") + "," + fix.lon.format("%.7f") + "," + fix.quality;
+    }
+
+    // The log line for the fixes that followed a mark, as offsets from it.
+    static function fixLine(hole as Number, markNum as Number, base as Fix, fixes as Array<Fix>) as String {
+        var line = "F," + hole + "," + markNum;
+        for (var i = 0; i < fixes.size(); i++) {
+            line += "," + offset(fixes[i].lat, base.lat) + " " + offset(fixes[i].lon, base.lon);
+        }
+        return line;
     }
 
     // Difference a - b in units of 0.0000001 degree.

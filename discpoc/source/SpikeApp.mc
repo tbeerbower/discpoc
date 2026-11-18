@@ -24,7 +24,7 @@ class SpikeApp extends Application.AppBase {
     }
 
     function getInitialView() as [Views] or [Views, InputDelegates] {
-        return [ new SpikeView(), new SpikeDelegate() ];
+        return [ new SpikeView(PAGE_INSTRUCTIONS), new SpikeDelegate(PAGE_INSTRUCTIONS) ];
     }
 
 }
