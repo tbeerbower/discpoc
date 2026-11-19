@@ -39,6 +39,8 @@ class Swing {
 // reports the whole window as one spike: a throw if it reached the throw
 // level with some wrist rotation, otherwise a near miss that is only logged.
 // A jolt with little rotation, such as setting a bag down, is not a throw.
+// Without a gyroscope only acceleration is measured, so a throw is a spike
+// that reaches ACCEL_ONLY_MG instead.
 // After a throw it ignores
 // motion for REFRACTORY_MS, so a run-up hitch or follow-through is not a
 // second throw.
@@ -51,10 +53,16 @@ class ThrowDetector {
     // An acceleration-only throw must also turn the wrist at least this fast.
     // Field putts turned at 600 deg/s or more; false throws at 35 and 269.
     const MIN_THROW_DPS = 500;
+    // Without a gyroscope: field throws reached 4300 mg or more; false throws
+    // and other spikes stayed under 3100.
+    const ACCEL_ONLY_MG = 4000;
     const WINDOW_MS = 800;
     const REFRACTORY_MS = 5000;
     // Near misses are logged at most this often, to save log space.
     const NEAR_MISS_GAP_MS = 5000;
+
+    // Whether rotation is measured. Tests may change it before start().
+    var gyro as Boolean = hasGyro();
 
     private var _onSpike as Method(spike as Swing) as Void;
     private var _running as Boolean = false;
@@ -92,11 +100,14 @@ class ThrowDetector {
             }
         }
         _dtMs = 1000 / _rate;
-        Sensor.registerSensorDataListener(method(:onData), {
+        var options = {
             :period => 1,
-            :accelerometer => { :enabled => true, :sampleRate => _rate },
-            :gyroscope => { :enabled => true, :sampleRate => _rate }
-        });
+            :accelerometer => { :enabled => true, :sampleRate => _rate }
+        };
+        if (gyro) {
+            options[:gyroscope] = { :enabled => true, :sampleRate => _rate };
+        }
+        Sensor.registerSensorDataListener(method(:onData), options);
         _running = true;
     }
 
@@ -183,7 +194,11 @@ class ThrowDetector {
         // m/s from milli-g over the samples, then mph.
         var ms = _speedSum * 9.81f / 1000.0f * _dtMs / 1000.0f;
         s.mphX10 = (ms * 2.23694f * 10.0f).toNumber();
-        s.isThrow = s.peakDps >= THROW_DPS || (s.peakMg >= THROW_MG && s.peakDps >= MIN_THROW_DPS);
+        if (gyro) {
+            s.isThrow = s.peakDps >= THROW_DPS || (s.peakMg >= THROW_MG && s.peakDps >= MIN_THROW_DPS);
+        } else {
+            s.isThrow = s.peakMg >= ACCEL_ONLY_MG;
+        }
         if (s.isThrow) {
             _quietUntilMs = s.peakMs + REFRACTORY_MS;
         } else if (s.peakMs < _nearMissAfterMs) {
@@ -192,6 +207,17 @@ class ThrowDetector {
             _nearMissAfterMs = s.peakMs + NEAR_MISS_GAP_MS;
         }
         _onSpike.invoke(s);
+    }
+
+    // Set per watch in monkey.jungle.
+    (:gyro)
+    static function hasGyro() as Boolean {
+        return true;
+    }
+
+    (:nogyro)
+    static function hasGyro() as Boolean {
+        return false;
     }
 
     static function dominantAxis(x as Float, y as Float, z as Float) as String {

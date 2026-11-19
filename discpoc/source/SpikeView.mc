@@ -54,8 +54,11 @@ class SpikeView extends WatchUi.View {
             drawList(dc, w, h);
         }
         drawPageArrow(dc, w, h);
-        drawButton(dc, w, h, START_BUTTON_DEG, spike.startLabel(), START_COLOR, true);
-        drawButton(dc, w, h, LAP_BUTTON_DEG, spike.lapLabel(), LAP_COLOR, true);
+        // Without a small scalable font (Forerunner 55) the labels crowd the
+        // screen, so only the coloured bars are drawn.
+        var labels = hasSmallLabels();
+        drawButton(dc, w, h, START_BUTTON_DEG, spike.startLabel(), START_COLOR, labels);
+        drawButton(dc, w, h, LAP_BUTTON_DEG, spike.lapLabel(), LAP_COLOR, labels);
         drawMenuIndicator(dc, w, h);
     }
 
@@ -70,18 +73,25 @@ class SpikeView extends WatchUi.View {
             centered(dc, cx, h * 0.2, Graphics.FONT_TINY, spike.status);
         }
         // Centred left of the screen centre to stay clear of the button
-        // labels on the right.
-        var dx = (w * 0.44).toNumber();
+        // labels on the right, when there are labels.
+        var dx = (w * (hasSmallLabels() ? 0.44 : 0.5)).toNumber();
+        // Each field is centred this far from the box's middle line, wider
+        // where the label font is large.
+        var off = w * 0.16;
+        var labelHalf = dc.getTextWidthInPixels("THROWS", Graphics.FONT_XTINY) / 2 + 8;
+        if (labelHalf > off) {
+            off = labelHalf.toFloat();
+        }
         var top = h * 0.32;
         var bottom = h * 0.66;
-        rule(dc, dx, top, w * 0.32);
-        rule(dc, dx, bottom, w * 0.32);
+        rule(dc, dx, top, off * 2);
+        rule(dc, dx, bottom, off * 2);
         dc.drawLine(dx, top.toNumber(), dx, bottom.toNumber());
         var recording = spike.isRecording();
-        field(dc, dx - w * 0.16, h * 0.375, h * 0.52, "HOLE", recording ? round.hole.toString() : null, null,
-            Graphics.FONT_NUMBER_HOT, Graphics.COLOR_WHITE, w * 0.32 - 12);
-        field(dc, dx + w * 0.16, h * 0.375, h * 0.52, "THROWS", recording ? round.throwsThisHole().toString() : null, null,
-            Graphics.FONT_NUMBER_HOT, Graphics.COLOR_WHITE, w * 0.32 - 12);
+        field(dc, dx - off, h * 0.375, h * 0.52, "HOLE", recording ? round.hole.toString() : null,
+            off * 2 - 12);
+        field(dc, dx + off, h * 0.375, h * 0.52, "THROWS", recording ? round.throwsThisHole().toString() : null,
+            off * 2 - 12);
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         if (recording) {
             centered(dc, dx, h * 0.73, Graphics.FONT_XTINY, "Total " + round.totalThrows());
@@ -130,40 +140,28 @@ class SpikeView extends WatchUi.View {
         dc.drawLine(cx - halfWidth.toNumber(), y.toNumber(), cx + halfWidth.toNumber(), y.toNumber());
     }
 
-    // A small label with a value under it. A null value shows as "--".
+    // A small label with a large value under it. A null value shows as "--".
     private function field(dc as Dc, x as Numeric, labelY as Float, valueY as Float, label as String,
-            value as String?, units as String?, font as Graphics.FontDefinition, color as Graphics.ColorType,
-            maxW as Numeric) as Void {
+            value as String?, maxW as Numeric) as Void {
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         centered(dc, x, labelY, Graphics.FONT_XTINY, label);
-        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         if (value == null) {
             // Number fonts are not guaranteed to have a dash glyph.
             centered(dc, x, valueY, Graphics.FONT_LARGE, "--");
             return;
         }
-        var gap = 4;
-        var unitsW = units == null ? 0 : gap + dc.getTextWidthInPixels(units, Graphics.FONT_XTINY);
         // Step down to smaller fonts until the value fits in maxW.
-        var fonts = [font, Graphics.FONT_LARGE, Graphics.FONT_MEDIUM, Graphics.FONT_SMALL] as Array<Graphics.FontDefinition>;
-        var valueW = 0;
+        var fonts = [Graphics.FONT_NUMBER_HOT, Graphics.FONT_LARGE, Graphics.FONT_MEDIUM,
+            Graphics.FONT_SMALL] as Array<Graphics.FontDefinition>;
+        var font = fonts[0];
         for (var i = 0; i < fonts.size(); i++) {
             font = fonts[i];
-            valueW = dc.getTextWidthInPixels(value, font);
-            if (valueW + unitsW <= maxW) {
+            if (dc.getTextWidthInPixels(value, font) <= maxW) {
                 break;
             }
         }
-        if (units == null) {
-            centered(dc, x, valueY, font, value);
-        } else {
-            var left = x.toNumber() - (valueW + unitsW) / 2;
-            dc.drawText(left, valueY.toNumber(), font, value,
-                Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
-            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(left + valueW + gap, valueY.toNumber() + 5, Graphics.FONT_XTINY, units,
-                Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
-        }
+        centered(dc, x, valueY, font, value);
     }
 
     // Coloured dot plus "GPS": green is usable or better, yellow poor, red none.
@@ -241,6 +239,11 @@ class SpikeView extends WatchUi.View {
             dc.drawText(x.toNumber(), y.toNumber(), font, lines[i],
                 Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
         }
+    }
+
+    // Whether the button labels can use a small scalable font.
+    private function hasSmallLabels() as Boolean {
+        return !(labelFont() instanceof Number);
     }
 
     // A condensed font smaller than the smallest built-in one, where the

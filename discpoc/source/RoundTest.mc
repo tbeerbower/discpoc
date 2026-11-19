@@ -191,6 +191,25 @@ function testDetector(logger as Logger) as Boolean {
 }
 
 (:test)
+function testDetectorNoGyro(logger as Logger) as Boolean {
+    var sink = new SwingSink();
+    var d = new ThrowDetector(sink.method(:onSwing));
+    d.gyro = false;
+    var t = feed(d, 0, 200, 0, 0, 1000, 0.0f);
+    // 3.5 g is not a throw without rotation to back it up.
+    t = feed(d, t, 5, 3500, 0, 1000, 0.0f);
+    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
+    Test.assertEqual(sink.swings.size(), 1);
+    Test.assert(!sink.swings[0].isThrow);
+    // 4.5 g is.
+    t = feed(d, t + 6000, 5, 4500, 0, 1000, 0.0f);
+    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
+    Test.assertEqual(sink.swings.size(), 2);
+    Test.assert(sink.swings[1].isThrow);
+    return true;
+}
+
+(:test)
 function testPutts(logger as Logger) as Boolean {
     var r = new Round();
     r.start();

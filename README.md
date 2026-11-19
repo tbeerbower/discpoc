@@ -96,6 +96,12 @@ Build for the watch:
 "$SDK/bin/monkeyc" -f monkey.jungle -d fenix7pro -o device-build/discpoc.prg -y "$KEY" -l 2 -w -r
 ```
 
+For the Forerunner 55:
+
+```bash
+"$SDK/bin/monkeyc" -f monkey.jungle -d fr55 -o device-build/fr55/discpoc.prg -y "$KEY" -l 2 -w -r
+```
+
 Build and run the unit tests (the simulator must be running; start it with
 `"$SDK/bin/connectiq"`):
 
@@ -120,7 +126,8 @@ Run the app in the simulator:
 ### Install on the watch
 
 1. Connect the watch by USB and open OpenMTP. (Finder cannot show the watch.)
-2. Copy `device-build/discpoc.prg` into `GARMIN/APPS` on the watch.
+2. Copy `device-build/discpoc.prg` into `GARMIN/APPS` on the watch, or
+   `device-build/fr55/discpoc.prg` for a Forerunner 55.
 3. Unplug. The app appears in the activity list as **Disc Golf Spike**.
 
 The watch consumes the file on install, so it will not be visible in `GARMIN/APPS`
@@ -138,9 +145,10 @@ empty the log before a round and copy both files afterward. See the
 ## Design notes
 
 - Distances are stored in meters and converted to feet for display.
-- Round state is written to on-watch storage after every mark, with a schema
-  version, so a round survives the app closing.
+- Round state is kept in memory only, so a round is lost if the app closes.
 - `Round.mc` has no display or sensor dependencies, which is what makes it unit
   testable.
-- The target device is the Fenix 7 Pro. The manifest lists other Fenix models, but
-  they are untested.
+- The target device is the Fenix 7 Pro. The Forerunner 55 is also built: it has
+  no gyroscope, so `monkey.jungle` builds it with the `(:nogyro)` code, which
+  detects throws from acceleration alone. The manifest lists other Fenix models,
+  but they are untested.

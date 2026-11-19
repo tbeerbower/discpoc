@@ -20,6 +20,9 @@ behave, and will be confirmed or corrected after field testing.
 
 - **Wear the watch on your throwing wrist.** Throw detection relies on it. The app
   assumes a right-handed thrower for now.
+- The app runs on the Fenix 7 Pro and the Forerunner 55. The Forerunner 55 has no
+  gyroscope, so it detects throws from acceleration alone, and logs and shows no
+  rotation (`0` in the log, `--` on the Throws page).
 - Install the app on the watch (see the [README](../README.md#install-on-the-watch)).
 - Wait outside until the GPS dot at the top of the screen turns green.
 - Empty the log file first (see [The log file](#the-log-file)).
@@ -65,7 +68,8 @@ within 33 feet of it (circle 1) counts as a putt. With GPS error, throws near
 33 feet can land on either side.
 
 A spike counts as a throw when the wrist turns at 800 degrees per second or more,
-or when it reaches 3 g while turning at 500 or more. A jolt with little turning,
+or when it reaches 3 g while turning at 500 or more. On the Forerunner 55, which
+cannot measure turning, it must reach 4 g. A jolt with little turning,
 such as a bump or setting your bag down, is ignored. After a throw the watch ignores motion for 5 seconds, so a hitch in your run-up or
 your follow-through is not counted as a second throw.
 

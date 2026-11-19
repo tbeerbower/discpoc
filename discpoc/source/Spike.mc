@@ -313,10 +313,11 @@ class Spike {
             :subSport => Activity.SUB_SPORT_GENERIC
         };
         if (rawLogging) {
-            options[:sensorLogger] = new SensorLogging.SensorLogger({
-                :accelerometer => { :enabled => true },
-                :gyroscope => { :enabled => true }
-            });
+            var sensors = { :accelerometer => { :enabled => true } };
+            if (detector.gyro) {
+                sensors[:gyroscope] = { :enabled => true };
+            }
+            options[:sensorLogger] = new SensorLogging.SensorLogger(sensors);
         }
         var session = ActivityRecording.createSession(options);
         _lapThrows = session.createField("throws", LAP_THROWS_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
