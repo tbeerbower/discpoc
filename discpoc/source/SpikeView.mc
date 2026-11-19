@@ -115,7 +115,7 @@ class SpikeView extends WatchUi.View {
             var t = round.throws[i];
             var feet = round.throwFeet(i);
             var dps = t[7] as Number;
-            var row = (k + 1) + "  " + Round.typeName(t[5] as Number)
+            var row = (k + 1) + "  " + (round.isPutt(i) ? "Putt" : Round.typeName(t[5] as Number))
                 + "  " + (feet == null ? "--" : feet.format("%d") + " ft")
                 + "  " + (dps > 0 ? dps + "°/s" : "--");
             dc.setColor(t[5] == Round.TYPE_UNCONFIRMED ? Graphics.COLOR_LT_GRAY : Graphics.COLOR_WHITE,

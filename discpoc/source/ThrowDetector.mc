@@ -37,7 +37,9 @@ class Swing {
 // Watches the accelerometer and gyroscope for the sharp spike of a throw.
 // When either crosses its start level, it keeps reading for WINDOW_MS and
 // reports the whole window as one spike: a throw if it reached the throw
-// level, otherwise a near miss that is only logged. After a throw it ignores
+// level with some wrist rotation, otherwise a near miss that is only logged.
+// A jolt with little rotation, such as setting a bag down, is not a throw.
+// After a throw it ignores
 // motion for REFRACTORY_MS, so a run-up hitch or follow-through is not a
 // second throw.
 class ThrowDetector {
@@ -46,6 +48,9 @@ class ThrowDetector {
     const START_DPS = 500;
     const THROW_MG = 3000;
     const THROW_DPS = 800;
+    // An acceleration-only throw must also turn the wrist at least this fast.
+    // Field putts turned at 600 deg/s or more; false throws at 35 and 269.
+    const MIN_THROW_DPS = 500;
     const WINDOW_MS = 800;
     const REFRACTORY_MS = 5000;
     // Near misses are logged at most this often, to save log space.
@@ -178,7 +183,7 @@ class ThrowDetector {
         // m/s from milli-g over the samples, then mph.
         var ms = _speedSum * 9.81f / 1000.0f * _dtMs / 1000.0f;
         s.mphX10 = (ms * 2.23694f * 10.0f).toNumber();
-        s.isThrow = s.peakMg >= THROW_MG || s.peakDps >= THROW_DPS;
+        s.isThrow = s.peakDps >= THROW_DPS || (s.peakMg >= THROW_MG && s.peakDps >= MIN_THROW_DPS);
         if (s.isThrow) {
             _quietUntilMs = s.peakMs + REFRACTORY_MS;
         } else if (s.peakMs < _nearMissAfterMs) {

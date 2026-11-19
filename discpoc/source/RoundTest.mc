@@ -176,6 +176,35 @@ function testDetector(logger as Logger) as Boolean {
     t = feed(d, t, 100, 0, 0, 1000, 0.0f);
     Test.assertEqual(sink.swings.size(), 2);
     Test.assert(!sink.swings[1].isThrow);
+    // A jolt over 3 g with little rotation is not a throw.
+    t = feed(d, t + 6000, 5, 4000, 0, 1000, 100.0f);
+    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
+    Test.assertEqual(sink.swings.size(), 3);
+    Test.assert(!sink.swings[2].isThrow);
+    // A putt: over 3 g, turning at 600 deg/s.
+    t = feed(d, t + 6000, 5, 4500, 0, 1000, 600.0f);
+    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
+    Test.assertEqual(sink.swings.size(), 4);
+    Test.assert(sink.swings[3].isThrow);
     Test.assertEqual(ThrowDetector.dominantAxis(1.0f, -5.0f, 2.0f), "-y");
+    return true;
+}
+
+(:test)
+function testPutts(logger as Logger) as Boolean {
+    var r = new Round();
+    r.start();
+    // A drive about 365 ft out, then a putt from about 20 ft.
+    r.addThrow(40.0d, -75.0d, 4, 0, 0, 0, 0);
+    r.addThrow(40.001d, -75.0d, 4, 10, 0, 0, 0);
+    Test.assert(!r.isPutt(1));
+    r.endHole(40.001055d, -75.0d);
+    Test.assert(!r.isPutt(0));
+    Test.assert(r.isPutt(1));
+    Test.assertEqual(r.puttsOnHole(1), 1);
+    // Without a basket position there are no putts.
+    r.addThrow(40.0d, -75.0d, 4, 20, 0, 0, 0);
+    r.endHole(null, null);
+    Test.assertEqual(r.puttsOnHole(2), 0);
     return true;
 }

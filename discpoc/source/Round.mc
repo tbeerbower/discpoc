@@ -18,8 +18,12 @@ class Round {
     static const TYPE_UNCONFIRMED = 0;
     static const TYPE_BACKHAND = 1;
     static const TYPE_FOREHAND = 2;
+    // No longer offered: a putt is a throw made close to the basket, see
+    // isPutt. Kept so earlier logs read the same.
     static const TYPE_PUTT = 3;
     static const TYPE_OTHER = 4;
+    // A throw from this close to the basket is a putt (circle 1, 10 m).
+    static const PUTT_FEET = 33.0f;
 
     var active as Boolean = false;
     var hole as Number = 1;
@@ -146,6 +150,29 @@ class Round {
         }
         var b = basketOf(t[0] as Number);
         return b == null ? null : feetBetween(t[1], t[2], b[1], b[2]);
+    }
+
+    // True when throw i was made within PUTT_FEET of its hole's basket. Known
+    // only once the hole has ended with a basket position.
+    function isPutt(i as Number) as Boolean {
+        var t = throws[i];
+        var b = basketOf(t[0] as Number);
+        if (b == null) {
+            return false;
+        }
+        var feet = feetBetween(t[1], t[2], b[1], b[2]);
+        return feet != null && feet <= PUTT_FEET;
+    }
+
+    function puttsOnHole(h as Number) as Number {
+        var list = throwsOn(h);
+        var n = 0;
+        for (var k = 0; k < list.size(); k++) {
+            if (isPutt(list[k])) {
+                n += 1;
+            }
+        }
+        return n;
     }
 
     // Straight-line distance in feet from the first throw of a hole (the

@@ -15,8 +15,9 @@ import Toybox.WatchUi;
 //
 // The watch detects each throw from a spike in wrist motion and records it
 // where it was thrown from, then asks for its type. START adds a throw the
-// watch missed, and LAP, pressed at the basket, marks the basket and ends
-// the hole.
+// watch missed, and LAP, pressed at the basket, marks the basket, ends the
+// hole and closes its lap. End and save ends the last hole the same way
+// without opening a new lap.
 //
 // Log lines are kept short because the watch caps the log file at about 5 KB
 // (plus one .BAK of the same size):
@@ -24,8 +25,8 @@ import Toybox.WatchUi;
 //   T,<hole>,<throw>,<epoch>,<lat>,<lon>,<gps quality>,<peak mg>,<ax ay az>,<gx gy gz>,<peak deg/s>,<axis>,<ms over 2 g>,<mph x10>,<max axis mg>,<max axis deg/s>
 //   A,<hole>,<throw>,<epoch>,<lat>,<lon>,<gps quality>
 //   N,<epoch>,<peak mg>,<peak deg/s>,<axis>,<ms over 2 g>,<gx gy gz>
-//   C,<hole>,<throw>,<type: 0 unconfirmed 1 backhand 2 forehand 3 putt 4 other, X not a throw>
-//   H,<hole ended>,<throws on it>,<total throws>,<lat>,<lon>,<gps quality>,<battery %>,<free bytes>
+//   C,<hole>,<throw>,<type: 0 unconfirmed 1 backhand 2 forehand 4 other, X not a throw>
+//   H,<hole ended>,<throws on it>,<total throws>,<lat>,<lon>,<gps quality>,<battery %>,<free bytes>,<putts>
 //   R,<hole reopened>
 //   D,<hole>,<throw deleted>
 // T is a detected throw and A one added with START. N is a smaller spike that
@@ -52,11 +53,9 @@ class Spike {
     private var _session as ActivityRecording.Session?;
     private var _lapThrows as FitContributor.Field?;
     private var _totalThrows as FitContributor.Field?;
-    // True after a hole ends until the next throw. The lap for a hole is
-    // closed at the next throw rather than at LAP, so that ending the round
-    // after the last hole does not leave an empty trailing lap, and so that
-    // the hole can still be reopened.
-    private var _lapPending as Boolean = false;
+    // Throws on the current hole already counted in an earlier lap. Nonzero
+    // only after a hole is reopened, since its LAP has already closed a lap.
+    private var _lapBase as Number = 0;
     private var _confirmOpen as Boolean = false;
 
     function initialize() {
@@ -123,21 +122,33 @@ class Spike {
             WatchUi.requestUpdate();
             return true;
         }
-        var fix = freshFix();
-        round.endHole(fix == null ? null : fix.lat, fix == null ? null : fix.lon);
-        var lap = _lapThrows;
-        if (lap != null) {
-            lap.setData(throws);
+        var fix = markBasket();
+        var session = _session;
+        if (session != null) {
+            session.addLap();
         }
-        _lapPending = true;
-        var stats = System.getSystemStats();
-        System.println("H," + ended + "," + throws + "," + round.totalThrows() + "," + position(fix)
-            + "," + stats.battery.format("%.1f") + "," + stats.freeMemory);
+        _lapBase = 0;
         status = fix == null ? "No GPS: basket not marked"
-            : "Hole " + ended + ": " + throws + (throws == 1 ? " throw" : " throws");
+            : "Hole " + ended + ": " + throws + (throws == 1 ? " throw" : " throws")
+                + ", " + round.puttsOnHole(ended) + " putt" + (round.puttsOnHole(ended) == 1 ? "" : "s");
         buzz(500);
         WatchUi.requestUpdate();
         return true;
+    }
+
+    // Ends the current hole with the basket where the wearer stands, sets the
+    // lap's throw count and logs H. The caller closes the lap. Returns the fix
+    // used, or null without one.
+    private function markBasket() as Fix? {
+        var ended = round.hole;
+        var throws = round.throwsThisHole();
+        var fix = freshFix();
+        updateFields();
+        round.endHole(fix == null ? null : fix.lat, fix == null ? null : fix.lon);
+        var stats = System.getSystemStats();
+        System.println("H," + ended + "," + throws + "," + round.totalThrows() + "," + position(fix)
+            + "," + stats.battery.format("%.1f") + "," + stats.freeMemory + "," + round.puttsOnHole(ended));
+        return fix;
     }
 
     // A spike of wrist motion from the detector.
@@ -163,11 +174,6 @@ class Spike {
     // its type keeps the type Unconfirmed.
     private function recordThrow(fix as Fix?, s as Swing?) as Number {
         closeConfirm();
-        var session = _session;
-        if (_lapPending && session != null) {
-            session.addLap();
-        }
-        _lapPending = false;
         var i = round.addThrow(fix == null ? null : fix.lat, fix == null ? null : fix.lon,
             fix == null ? 0 : fix.quality, Time.now().value(),
             s == null ? 0 : s.peakMg, s == null ? 0 : s.peakDps, s == null ? 0 : s.mphX10);
@@ -183,7 +189,6 @@ class Spike {
         var menu = new WatchUi.Menu2({ :title => "Throw " + round.throwsThisHole() + "?" });
         menu.addItem(new WatchUi.MenuItem("Backhand", null, Round.TYPE_BACKHAND, null));
         menu.addItem(new WatchUi.MenuItem("Forehand", null, Round.TYPE_FOREHAND, null));
-        menu.addItem(new WatchUi.MenuItem("Putt", null, Round.TYPE_PUTT, null));
         menu.addItem(new WatchUi.MenuItem("Other", "Thumber, roller...", Round.TYPE_OTHER, null));
         menu.addItem(new WatchUi.MenuItem("Not a throw", null, :none, null));
         WatchUi.pushView(menu, new ConfirmDelegate(), WatchUi.SLIDE_UP);
@@ -245,7 +250,8 @@ class Spike {
     // Reopens the hole just ended, while no throw is recorded on the next.
     function reopenHole() as Void {
         if (round.reopenHole()) {
-            _lapPending = false;
+            // Its LAP already closed a lap; this lap counts only new throws.
+            _lapBase = round.throwsThisHole();
             System.println("R," + round.hole);
             status = "Hole " + round.hole + " reopened";
             updateFields();
@@ -259,11 +265,17 @@ class Spike {
         return round.hole > 1 && round.throwsThisHole() == 0;
     }
 
+    // Ends the round. With save, a hole that has throws is ended first, with
+    // the basket where the wearer stands, so the last hole needs no LAP and the
+    // activity has no empty lap at the end.
     function endRound(save as Boolean) as Void {
         closeConfirm();
         detector.stop();
         var session = _session;
         if (session != null) {
+            if (save && round.throwsThisHole() > 0) {
+                markBasket();
+            }
             updateFields();
             session.stop();
             if (save) {
@@ -273,7 +285,7 @@ class Spike {
             }
         }
         _session = null;
-        _lapPending = false;
+        _lapBase = 0;
         _lapThrows = null;
         _totalThrows = null;
         logEvent(save ? "SAVED" : "DISCARDED");
@@ -323,7 +335,8 @@ class Spike {
     private function updateFields() as Void {
         var lap = _lapThrows;
         if (lap != null) {
-            lap.setData(round.throwsThisHole());
+            var n = round.throwsThisHole() - _lapBase;
+            lap.setData(n < 0 ? 0 : n);
         }
         var total = _totalThrows;
         if (total != null) {
