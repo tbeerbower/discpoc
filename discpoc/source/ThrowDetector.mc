@@ -53,9 +53,9 @@ class ThrowDetector {
     // An acceleration-only throw must also turn the wrist at least this fast.
     // Field putts turned at 600 deg/s or more; false throws at 35 and 269.
     const MIN_THROW_DPS = 500;
-    // Without a gyroscope: field throws reached 4300 mg or more; false throws
-    // and other spikes stayed under 3100.
-    const ACCEL_ONLY_MG = 4000;
+    // Without a gyroscope: Forerunner 55 putts peaked at 4010 to 4270 mg,
+    // with one at 3920 nearly missed; other spikes stayed under 3100.
+    const ACCEL_ONLY_MG = 3600;
     const WINDOW_MS = 800;
     const REFRACTORY_MS = 5000;
     // Near misses are logged at most this often, to save log space.

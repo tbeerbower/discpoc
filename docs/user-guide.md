@@ -69,7 +69,7 @@ within 33 feet of it (circle 1) counts as a putt. With GPS error, throws near
 
 A spike counts as a throw when the wrist turns at 800 degrees per second or more,
 or when it reaches 3 g while turning at 500 or more. On the Forerunner 55, which
-cannot measure turning, it must reach 4 g. A jolt with little turning,
+cannot measure turning, it must reach 3.6 g. A jolt with little turning,
 such as a bump or setting your bag down, is ignored. After a throw the watch ignores motion for 5 seconds, so a hitch in your run-up or
 your follow-through is not counted as a second throw.
 
