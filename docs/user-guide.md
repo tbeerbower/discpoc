@@ -154,23 +154,23 @@ raw sensor log in the activity file is the backup.
 ### Format
 
 ```
-E,STARTED,1794674000,1,0,81.5,762584,1
+E,STARTED,1794674000,1,0,81.5,762584,1,0
 T,1,1,1794674012,40.1782825,-75.0336045,4,6200,5800 -900 1200,40 -120 980,1450,-z,120,215,7900,1600
 C,1,1,1
 N,1794674061,2300,420,+y,30,60 -980 120
 A,1,3,1794674140,40.1785512,-75.0331020,4
 C,1,3,1
-H,1,3,3,40.1786001,-75.0330700,4,80.9,761504,1
+H,1,3,3,40.1786001,-75.0330700,4,80.9,761504,1,100
 ```
 
 | Line | Fields |
 | --- | --- |
-| `E` | Event (`LAUNCH`, `STARTED`, `SAVED`, `DISCARDED`), time, hole, total throws, battery %, free memory in bytes, raw sensor log on (1) or off (0) |
+| `E` | Event (`LAUNCH`, `STARTED`, `SAVED`, `DISCARDED`), time, hole, total throws, battery %, free memory in bytes, raw sensor log on (1) or off (0), motion samples per second the watch is delivering (0 until the first second of data; missing in earlier logs) |
 | `T` | A detected throw: hole, throw number, time, latitude, longitude, GPS quality (0 none to 4 good), then the motion: peak acceleration (milli-g); acceleration x y z at the peak; gravity x y z just before the throw; peak rotation (deg/s); the axis of fastest rotation with its sign; time above 2 g (ms); hand speed estimate (tenths of a mph); largest single-axis acceleration (milli-g) and rotation (deg/s) |
 | `A` | A throw added with START: hole, throw number, time, latitude, longitude, GPS quality |
 | `C` | The answer for a throw: hole, throw number, type (`1` backhand, `2` forehand, `4` other, `X` not a throw; `3` putt appears only in earlier logs). No `C` line means it stayed unconfirmed |
 | `N` | A spike too small to count as a throw: time, peak acceleration, peak rotation, axis, time above 2 g, gravity x y z. At most one every 5 seconds |
-| `H` | Hole ended at the basket: hole, throws on it, total throws, basket latitude, longitude and GPS quality, battery %, free memory, putts on the hole (missing in earlier logs) |
+| `H` | Hole ended at the basket: hole, throws on it, total throws, basket latitude, longitude and GPS quality, battery %, free memory, putts on the hole, motion samples per second (both missing in earlier logs) |
 | `R` | Hole reopened: the hole |
 | `D` | Throw deleted: hole, throw number |
 

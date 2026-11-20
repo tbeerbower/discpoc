@@ -68,6 +68,9 @@ class ThrowDetector {
     private var _running as Boolean = false;
     private var _rate as Number = 100;
     private var _dtMs as Number = 10;
+    // Samples per second the watch actually delivers, from the latest
+    // one-second batch; 0 until data arrives.
+    var measuredRate as Number = 0;
 
     // Low-passed acceleration: the gravity direction while the wrist is calm.
     private var _lpX as Float = 0.0f;
@@ -129,6 +132,13 @@ class ThrowDetector {
         var ys = accel.y;
         var zs = accel.z;
         var n = xs.size();
+        if (n == 0) {
+            return;
+        }
+        // Batches come once a second, so the batch size is the real rate,
+        // which may be lower than the rate asked for.
+        measuredRate = n;
+        _dtMs = 1000 / n;
         var now = System.getTimer();
         for (var i = 0; i < n; i++) {
             var gxv = 0.0f;

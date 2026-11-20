@@ -21,12 +21,12 @@ import Toybox.WatchUi;
 //
 // Log lines are kept short because the watch caps the log file at about 5 KB
 // (plus one .BAK of the same size):
-//   E,<event: LAUNCH STARTED SAVED DISCARDED>,<epoch>,<hole>,<total throws>,<battery %>,<free bytes>,<raw sensor log 1/0>
+//   E,<event: LAUNCH STARTED SAVED DISCARDED>,<epoch>,<hole>,<total throws>,<battery %>,<free bytes>,<raw sensor log 1/0>,<samples/s>
 //   T,<hole>,<throw>,<epoch>,<lat>,<lon>,<gps quality>,<peak mg>,<ax ay az>,<gx gy gz>,<peak deg/s>,<axis>,<ms over 2 g>,<mph x10>,<max axis mg>,<max axis deg/s>
 //   A,<hole>,<throw>,<epoch>,<lat>,<lon>,<gps quality>
 //   N,<epoch>,<peak mg>,<peak deg/s>,<axis>,<ms over 2 g>,<gx gy gz>
 //   C,<hole>,<throw>,<type: 0 unconfirmed 1 backhand 2 forehand 4 other, X not a throw>
-//   H,<hole ended>,<throws on it>,<total throws>,<lat>,<lon>,<gps quality>,<battery %>,<free bytes>,<putts>
+//   H,<hole ended>,<throws on it>,<total throws>,<lat>,<lon>,<gps quality>,<battery %>,<free bytes>,<putts>,<samples/s>
 //   R,<hole reopened>
 //   D,<hole>,<throw deleted>
 // T is a detected throw and A one added with START. N is a smaller spike that
@@ -147,7 +147,8 @@ class Spike {
         round.endHole(fix == null ? null : fix.lat, fix == null ? null : fix.lon);
         var stats = System.getSystemStats();
         System.println("H," + ended + "," + throws + "," + round.totalThrows() + "," + position(fix)
-            + "," + stats.battery.format("%.1f") + "," + stats.freeMemory + "," + round.puttsOnHole(ended));
+            + "," + stats.battery.format("%.1f") + "," + stats.freeMemory + "," + round.puttsOnHole(ended)
+            + "," + detector.measuredRate);
         return fix;
     }
 
@@ -380,7 +381,8 @@ class Spike {
     private function logEvent(event as String) as Void {
         var stats = System.getSystemStats();
         System.println("E," + event + "," + Time.now().value() + "," + round.hole + "," + round.totalThrows()
-            + "," + stats.battery.format("%.1f") + "," + stats.freeMemory + "," + (rawLogging ? 1 : 0));
+            + "," + stats.battery.format("%.1f") + "," + stats.freeMemory + "," + (rawLogging ? 1 : 0)
+            + "," + detector.measuredRate);
     }
 
     private function buzz(ms as Number) as Void {
