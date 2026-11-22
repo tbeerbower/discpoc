@@ -8,13 +8,16 @@ import Toybox.Position;
 import Toybox.SensorLogging;
 import Toybox.System;
 import Toybox.Time;
+import Toybox.Timer;
 import Toybox.WatchUi;
 
 // Ties the round, the GPS, the throw detector and the activity recording
 // together, and writes the log lines the field test needs.
 //
-// The watch detects each throw from a spike in wrist motion and records it
-// where it was thrown from, then asks for its type. START adds a throw the
+// The watch detects each throw from a spike in wrist motion, records it
+// where it was thrown from with a type guessed from the wrist angle, and
+// asks whether it was a throw: START yes, LAP no, and no answer within
+// CONFIRM_S seconds (or a next throw first) counts as yes. START adds a throw the
 // watch missed, and LAP, pressed at the basket, marks the basket, ends the
 // hole and closes its lap. End and save ends the last hole the same way
 // without opening a new lap.
@@ -25,7 +28,7 @@ import Toybox.WatchUi;
 //   T,<hole>,<throw>,<epoch>,<lat>,<lon>,<gps quality>,<peak mg>,<ax ay az>,<gx gy gz>,<peak deg/s>,<axis>,<ms over 2 g>,<mph x10>,<max axis mg>,<max axis deg/s>
 //   A,<hole>,<throw>,<epoch>,<lat>,<lon>,<gps quality>
 //   N,<epoch>,<peak mg>,<peak deg/s>,<axis>,<ms over 2 g>,<gx gy gz>
-//   C,<hole>,<throw>,<type: 0 unconfirmed 1 backhand 2 forehand 4 other, X not a throw>
+//   C,<hole>,<throw>,<type: 1 backhand 2 forehand 4 other, or X not a throw>,<how: Y START, T timed out, N next throw or round ended, A added with START>
 //   H,<hole ended>,<throws on it>,<total throws>,<lat>,<lon>,<gps quality>,<battery %>,<free bytes>,<putts>,<samples/s>
 //   R,<hole reopened>
 //   D,<hole>,<throw deleted>
@@ -40,6 +43,8 @@ class Spike {
     // A fix older than this is not used as a position.
     const FIX_MAX_AGE_S = 5;
     const RAW_KEY = "raw";
+    // Seconds to answer the throw question before it counts as a throw.
+    const CONFIRM_S = 5;
 
     var round as Round;
     var tracker as Tracker;
@@ -57,6 +62,9 @@ class Spike {
     // only after a hole is reopened, since its LAP has already closed a lap.
     private var _lapBase as Number = 0;
     private var _confirmOpen as Boolean = false;
+    private var _confirmTimer as Timer.Timer?;
+    // Seconds left on the throw question, shown as a countdown.
+    var confirmLeft as Number = 0;
 
     function initialize() {
         round = new Round();
@@ -101,11 +109,18 @@ class Spike {
             beginSession();
             return;
         }
+        // A throw the wearer adds is certain, so there is no question. Its
+        // style is unknown; most missed throws are putts, usually backhand.
         var fix = freshFix();
-        var i = recordThrow(fix, null);
-        System.println("A," + round.hole + "," + round.throwsThisHole() + "," + Time.now().value()
-            + "," + position(fix));
-        ask(i);
+        recordThrow(fix, null, Round.TYPE_BACKHAND);
+        var n = round.throwsThisHole();
+        System.println("A," + round.hole + "," + n + "," + Time.now().value() + "," + position(fix));
+        System.println("C," + round.hole + "," + n + "," + Round.TYPE_BACKHAND + ",A");
+        if (status.equals("")) {
+            status = "Throw " + n + " added";
+        }
+        buzz(300);
+        WatchUi.requestUpdate();
     }
 
     // BACK/LAP, pressed at the basket: marks it and ends the hole. Returns
@@ -163,7 +178,7 @@ class Spike {
             return;
         }
         var fix = freshFix();
-        var i = recordThrow(fix, s);
+        var i = recordThrow(fix, s, detector.typeOf(s));
         System.println("T," + round.hole + "," + round.throwsThisHole() + "," + Time.now().value()
             + "," + position(fix) + "," + s.peakMg + "," + s.ax + " " + s.ay + " " + s.az
             + "," + s.gx + " " + s.gy + " " + s.gz + "," + s.peakDps + "," + s.axis + "," + s.durMs
@@ -172,34 +187,70 @@ class Spike {
     }
 
     // Stores a throw on the current hole. An earlier throw still waiting for
-    // its type keeps the type Unconfirmed.
-    private function recordThrow(fix as Fix?, s as Swing?) as Number {
+    // an answer counts as a throw.
+    private function recordThrow(fix as Fix?, s as Swing?, type as Number) as Number {
         closeConfirm();
         var i = round.addThrow(fix == null ? null : fix.lat, fix == null ? null : fix.lon,
             fix == null ? 0 : fix.quality, Time.now().value(),
             s == null ? 0 : s.peakMg, s == null ? 0 : s.peakDps, s == null ? 0 : s.mphX10);
+        round.setType(i, type);
         updateFields();
         status = fix == null ? "No GPS fix" : "";
         return i;
     }
 
-    // Long buzz and the type question for throw i.
+    // Strong alert and the yes/no question for throw i.
     private function ask(i as Number) as Void {
         pending = i;
-        buzz(800);
-        var menu = new WatchUi.Menu2({ :title => "Throw " + round.throwsThisHole() + "?" });
-        menu.addItem(new WatchUi.MenuItem("Backhand", null, Round.TYPE_BACKHAND, null));
-        menu.addItem(new WatchUi.MenuItem("Forehand", null, Round.TYPE_FOREHAND, null));
-        menu.addItem(new WatchUi.MenuItem("Other", "Thumber, roller...", Round.TYPE_OTHER, null));
-        menu.addItem(new WatchUi.MenuItem("Not a throw", null, :none, null));
-        WatchUi.pushView(menu, new ConfirmDelegate(), WatchUi.SLIDE_UP);
+        alert();
+        WatchUi.pushView(new ConfirmView(round.throwsThisHole()), new ConfirmDelegate(), WatchUi.SLIDE_UP);
         _confirmOpen = true;
+        confirmLeft = CONFIRM_S;
+        var timer = new Timer.Timer();
+        timer.start(method(:onConfirmTick), 1000, true);
+        _confirmTimer = timer;
         WatchUi.requestUpdate();
     }
 
-    // The answer to the type question: a type, or :none for not a throw.
-    // The question view has already been closed.
-    function confirm(answer as Number or Symbol) as Void {
+    // The answer from the question screen: START (yes) or LAP (no).
+    function answer(yes as Boolean) as Void {
+        if (_confirmOpen) {
+            WatchUi.popView(WatchUi.SLIDE_DOWN);
+            resolve(yes ? "Y" : null);
+        }
+    }
+
+    // Once a second while the question is open: counts down, and at zero
+    // takes it as a throw.
+    function onConfirmTick() as Void {
+        if (!_confirmOpen) {
+            return;
+        }
+        confirmLeft -= 1;
+        if (confirmLeft > 0) {
+            WatchUi.requestUpdate();
+            return;
+        }
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+        resolve("T");
+    }
+
+    // Closes an open question, counting its throw.
+    private function closeConfirm() as Void {
+        if (_confirmOpen) {
+            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+            resolve("N");
+        }
+    }
+
+    // Settles the pending throw: kept, logged with how it was settled, or
+    // removed when how is null.
+    private function resolve(how as String?) as Void {
+        var timer = _confirmTimer;
+        if (timer != null) {
+            timer.stop();
+        }
+        _confirmTimer = null;
         _confirmOpen = false;
         var i = pending;
         pending = -1;
@@ -208,31 +259,15 @@ class Spike {
         }
         var h = round.throws[i][0] as Number;
         var line = "C," + h + "," + (round.throwsOn(h).indexOf(i) + 1) + ",";
-        if (answer == :none) {
+        if (how == null) {
             round.removeThrow(i);
             updateFields();
             System.println(line + "X");
             status = "Throw removed";
         } else {
-            round.setType(i, answer as Number);
-            System.println(line + answer);
+            System.println(line + round.throws[i][5] + "," + how);
         }
         WatchUi.requestUpdate();
-    }
-
-    // The type question was closed with BACK: the throw stays Unconfirmed.
-    function confirmSkipped() as Void {
-        _confirmOpen = false;
-        pending = -1;
-        WatchUi.requestUpdate();
-    }
-
-    private function closeConfirm() as Void {
-        if (_confirmOpen) {
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-        }
-        _confirmOpen = false;
-        pending = -1;
     }
 
     function deleteLastThrow() as Void {
@@ -390,22 +425,21 @@ class Spike {
             Attention.vibrate([new Attention.VibeProfile(75, ms)]);
         }
     }
-}
 
-// The throw-type question. BACK leaves the throw Unconfirmed.
-class ConfirmDelegate extends WatchUi.Menu2InputDelegate {
-
-    function initialize() {
-        Menu2InputDelegate.initialize();
-    }
-
-    function onSelect(item as WatchUi.MenuItem) as Void {
-        WatchUi.popView(WatchUi.SLIDE_DOWN);
-        getSpike().confirm(item.getId() as Number or Symbol);
-    }
-
-    function onBack() as Void {
-        WatchUi.popView(WatchUi.SLIDE_DOWN);
-        getSpike().confirmSkipped();
+    // Three full-strength pulses and a beep where the watch can beep and
+    // its sounds are on, so a detected throw is hard to miss.
+    private function alert() as Void {
+        if (Attention has :vibrate) {
+            Attention.vibrate([
+                new Attention.VibeProfile(100, 300),
+                new Attention.VibeProfile(0, 150),
+                new Attention.VibeProfile(100, 300),
+                new Attention.VibeProfile(0, 150),
+                new Attention.VibeProfile(100, 300)
+            ]);
+        }
+        if (Attention has :playTone) {
+            Attention.playTone(Attention.TONE_LOUD_BEEP);
+        }
     }
 }

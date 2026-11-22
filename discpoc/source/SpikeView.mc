@@ -128,7 +128,7 @@ class SpikeView extends WatchUi.View {
             var row = (k + 1) + "  " + (round.isPutt(i) ? "Putt" : Round.typeName(t[5] as Number))
                 + "  " + (feet == null ? "--" : feet.format("%d") + " ft")
                 + "  " + (dps > 0 ? dps + "°/s" : "--");
-            dc.setColor(t[5] == Round.TYPE_UNCONFIRMED ? Graphics.COLOR_LT_GRAY : Graphics.COLOR_WHITE,
+            dc.setColor(i == getSpike().pending ? Graphics.COLOR_LT_GRAY : Graphics.COLOR_WHITE,
                 Graphics.COLOR_TRANSPARENT);
             centered(dc, cx, h * 0.3 + (k - first) * rowH, Graphics.FONT_XTINY, row);
         }

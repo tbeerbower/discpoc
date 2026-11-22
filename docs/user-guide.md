@@ -44,17 +44,18 @@ the screen never adds a throw.
 1. **Open the app** and wait for the GPS dot to turn green.
 2. **Press START** on the first tee. The round, the recording and throw detection
    begin.
-3. **Throw.** The watch picks up the throw from your wrist, records it at the spot
-   you threw from, gives a long buzz and asks **Throw n?**:
-   - **Backhand**, **Forehand** or **Other** (thumber, roller, tomahawk...):
-     press UP or DOWN to choose, then START. Answer putts by their style, usually
-     Backhand.
-   - **Not a throw** removes it, for example when you tossed a disc to a friend.
-   - BACK closes the question and leaves the throw **Unconfirmed**. So does making
-     your next throw before answering. An unconfirmed throw still counts.
-4. **Missed throw?** If the watch didn't buzz (gentle putts are the likeliest to be
-   missed), press START. It adds a throw where you are standing and asks for its
-   type. So press it before you walk away from where you threw.
+3. **Throw.** The watch picks up the throw from your wrist and records it at the
+   spot you threw from. It buzzes three times hard, beeps if the watch's sounds
+   are on, and shows **Throw n detected** with a 5-second countdown:
+   - **START** confirms it.
+   - **LAP** discards it, for example when you tossed a disc to a friend or
+     jogged.
+   - **When the countdown runs out**, or your next throw comes first, it is
+     confirmed.
+   So don't press LAP to end a hole while the question is still showing.
+4. **Missed throw?** If the watch didn't buzz, press START. It adds a backhand
+   where you are standing, with no question. So press it before you walk away
+   from where you threw. On the Forerunner 55, add every putt this way.
 5. **At the basket**, once the disc is in, stand by the basket and press
    BACK/LAP. The basket is marked, the hole ends and its lap closes right away.
    The data page shows the next hole, with a message such as **Hole 3: 4 throws,
@@ -63,20 +64,28 @@ the screen never adds a throw.
    and save**, and confirm. That marks the last basket and saves the round. If you
    press LAP first, the activity gets a short empty lap at the end.
 
-**Putts** are not a type you choose. Once the basket is marked, any throw made
-within 33 feet of it (circle 1) counts as a putt. With GPS error, throws near
-33 feet can land on either side.
+**The type is recorded but not shown when a throw is detected.** It is guessed
+from how the watch face was tilted just before the throw:
+tilted one way for a backhand, the other way for a forehand, and in between is
+**Other**. On the Fenix, a slow, putt-like throw is taken as a backhand. The
+guess shows on the Throws page and in the log.
+
+**Putts** are not a type. Once the basket is marked, any throw made within 33
+feet of it (circle 1) counts as a putt. With GPS error, throws near 33 feet can
+land on either side.
 
 A spike counts as a throw when the wrist turns at 800 degrees per second or more,
-or when it reaches 3 g while turning at 500 or more. On the Forerunner 55, which
-cannot measure turning, it must reach 3.6 g. A jolt with little turning,
-such as a bump or setting your bag down, is ignored. After a throw the watch ignores motion for 5 seconds, so a hitch in your run-up or
+or when it reaches 3 g while turning at 500 or more. A jolt with little turning,
+such as a bump or setting your bag down, is ignored. On the Forerunner 55, which
+cannot measure turning, it must reach 7 g: drives do, but putts and jogging
+don't. After a throw the watch ignores motion for 5 seconds, so a hitch in your run-up or
 your follow-through is not counted as a second throw.
 
 ### Fixing mistakes
 
-- **A throw counted that wasn't one**: answer **Not a throw**, or afterwards use
-  **Delete last throw** in the menu.
+- **A throw counted that wasn't one**: press LAP while it says **detected**, or afterwards
+  use **Delete last throw** in the menu.
+- **A throw removed by mistake**: press START to add it back where you stand.
 - **LAP pressed too early**: choose **Reopen hole** in the menu before your next
   throw.
 - **No GPS fix**: the throw or basket is still recorded, but without a position,
@@ -89,7 +98,7 @@ Press DOWN, swipe up or tap the screen to switch between the two pages.
 | Page | Shows |
 | --- | --- |
 | Data | The GPS dot, **HOLE** and **THROWS** (on this hole) large, the round **Total** below, and messages in orange at the top |
-| Throws | The throws on the current hole, or on the hole just ended until your next throw: number, type (**Putt** for a throw within 33 feet of the basket, once it is marked), distance and peak wrist rotation. Up to the last 6 are shown; unconfirmed throws are grey |
+| Throws | The throws on the current hole, or on the hole just ended until your next throw: number, type (**Putt** for a throw within 33 feet of the basket, once it is marked), distance and peak wrist rotation. Up to the last 6 are shown; a throw still waiting for an answer is grey |
 
 A throw's distance runs from where it was thrown to where the next one was thrown,
 or to the basket for the last throw of a hole. So it shows `--` until that next
@@ -156,10 +165,10 @@ raw sensor log in the activity file is the backup.
 ```
 E,STARTED,1794674000,1,0,81.5,762584,1,0
 T,1,1,1794674012,40.1782825,-75.0336045,4,6200,5800 -900 1200,40 -120 980,1450,-z,120,215,7900,1600
-C,1,1,1
+C,1,1,1,Y
 N,1794674061,2300,420,+y,30,60 -980 120
 A,1,3,1794674140,40.1785512,-75.0331020,4
-C,1,3,1
+C,1,3,1,A
 H,1,3,3,40.1786001,-75.0330700,4,80.9,761504,1,100
 ```
 
@@ -168,7 +177,7 @@ H,1,3,3,40.1786001,-75.0330700,4,80.9,761504,1,100
 | `E` | Event (`LAUNCH`, `STARTED`, `SAVED`, `DISCARDED`), time, hole, total throws, battery %, free memory in bytes, raw sensor log on (1) or off (0), motion samples per second the watch is delivering (0 until the first second of data; missing in earlier logs) |
 | `T` | A detected throw: hole, throw number, time, latitude, longitude, GPS quality (0 none to 4 good), then the motion: peak acceleration (milli-g); acceleration x y z at the peak; gravity x y z just before the throw; peak rotation (deg/s); the axis of fastest rotation with its sign; time above 2 g (ms); hand speed estimate (tenths of a mph); largest single-axis acceleration (milli-g) and rotation (deg/s) |
 | `A` | A throw added with START: hole, throw number, time, latitude, longitude, GPS quality |
-| `C` | The answer for a throw: hole, throw number, type (`1` backhand, `2` forehand, `4` other, `X` not a throw; `3` putt appears only in earlier logs). No `C` line means it stayed unconfirmed |
+| `C` | How a throw was settled: hole, throw number, type (`1` backhand, `2` forehand, `4` other, or `X` not a throw), then how: `Y` START, `T` no answer in 5 seconds, `N` the next throw or the end of the round came first, `A` added with START. Earlier logs have no how field, `3` for putt, and the type picked by hand |
 | `N` | A spike too small to count as a throw: time, peak acceleration, peak rotation, axis, time above 2 g, gravity x y z. At most one every 5 seconds |
 | `H` | Hole ended at the basket: hole, throws on it, total throws, basket latitude, longitude and GPS quality, battery %, free memory, putts on the hole, motion samples per second (both missing in earlier logs) |
 | `R` | Hole reopened: the hole |
@@ -191,6 +200,8 @@ These apply to the spike and are expected to change.
 - Detection thresholds are first guesses: expect missed putts and some false
   throws until they are tuned from field data.
 - The hand speed is a rough estimate, not the disc's speed.
+- The backhand/forehand guess has only been checked on one thrower's drives.
+- On the Forerunner 55, putts are not detected and must be added with START.
 - A hole can be reopened only until the next throw, and its lap stays split.
 - There is no pause and resume. If the app closes during a round, the round is
   lost.

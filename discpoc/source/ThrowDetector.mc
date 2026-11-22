@@ -53,9 +53,17 @@ class ThrowDetector {
     // An acceleration-only throw must also turn the wrist at least this fast.
     // Field putts turned at 600 deg/s or more; false throws at 35 and 269.
     const MIN_THROW_DPS = 500;
-    // Without a gyroscope: Forerunner 55 putts peaked at 4010 to 4270 mg,
-    // with one at 3920 nearly missed; other spikes stayed under 3100.
-    const ACCEL_ONLY_MG = 3600;
+    // Without a gyroscope only drives can be told from jogging: on the
+    // Forerunner 55 drives peaked at 8250 mg or more, while jogging reached
+    // 5550 and putts 3750 to 4720. So putts there are added with START.
+    const ACCEL_ONLY_MG = 7000;
+    // Style from the gravity z reading just before the throw: below -SIDE_MG
+    // is a backhand, above it a forehand, between is Other. All 24 field
+    // drives were at least 259 mg from zero.
+    const SIDE_MG = 150;
+    // With a gyroscope, a throw turning slower than this is putt-like and its
+    // wrist angle says little, so it is taken as a backhand.
+    const PUTT_DPS = 1000;
     const WINDOW_MS = 800;
     const REFRACTORY_MS = 5000;
     // Near misses are logged at most this often, to save log space.
@@ -228,6 +236,19 @@ class ThrowDetector {
     (:nogyro)
     static function hasGyro() as Boolean {
         return false;
+    }
+
+    // The throw type guessed from a detected throw.
+    function typeOf(s as Swing) as Number {
+        if (gyro && s.peakDps < PUTT_DPS) {
+            return Round.TYPE_BACKHAND;
+        }
+        if (s.gz <= -SIDE_MG) {
+            return Round.TYPE_BACKHAND;
+        } else if (s.gz >= SIDE_MG) {
+            return Round.TYPE_FOREHAND;
+        }
+        return Round.TYPE_OTHER;
     }
 
     static function dominantAxis(x as Float, y as Float, z as Float) as String {
