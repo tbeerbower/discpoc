@@ -55,7 +55,8 @@ the screen never adds a throw.
    So don't press LAP to end a hole while the question is still showing.
 4. **Missed throw?** If the watch didn't buzz, press START. It adds a backhand
    where you are standing, with no question. So press it before you walk away
-   from where you threw. On the Forerunner 55, add every putt this way.
+   from where you threw. On the Forerunner 55, add tap-ins and short putts this
+   way.
 5. **At the basket**, once the disc is in, stand by the basket and press
    BACK/LAP. The basket is marked, the hole ends and its lap closes right away.
    The data page shows the next hole, with a message such as **Hole 3: 4 throws,
@@ -77,8 +78,10 @@ land on either side.
 A spike counts as a throw when the wrist turns at 800 degrees per second or more,
 or when it reaches 3 g while turning at 500 or more. A jolt with little turning,
 such as a bump or setting your bag down, is ignored. On the Forerunner 55, which
-cannot measure turning, it must reach 7 g: drives do, but putts and jogging
-don't. After a throw the watch ignores motion for 5 seconds, so a hitch in your run-up or
+cannot measure turning, the first throw on a hole must reach 7 g: drives do,
+but jogging doesn't. Later throws on the hole need only 4.5 g, which catches
+longer putts but not tap-ins or short putts. Jogging can reach 4.5 g, so after
+the first throw a jog may be detected; discard it with LAP. After a throw the watch ignores motion for 5 seconds, so a hitch in your run-up or
 your follow-through is not counted as a second throw.
 
 ### Fixing mistakes
@@ -156,41 +159,40 @@ watch renames it to `discpoc.BAK`, replacing any earlier `.BAK`, and starts a ne
    `discpoc.BAK`.
 2. After the round, copy **both** files to your computer with OpenMTP.
 
-A detected throw takes about 130 bytes with its answer, so the two files hold
-roughly 70 throws. A long round with many false spikes may lose its start; the
-raw sensor log in the activity file is the backup.
+An 18-hole round takes about 3 KB, so it fits even if the file rolls over once
+during it. The raw sensor log in the activity file is the backup.
 
 ### Format
 
 ```
-E,STARTED,1794674000,1,0,81.5,762584,1,0
-T,1,1,1794674012,40.1782825,-75.0336045,4,6200,5800 -900 1200,40 -120 980,1450,-z,120,215,7900,1600
-C,1,1,1,Y
-N,1794674061,2300,420,+y,30,60 -980 120
-A,1,3,1794674140,40.1785512,-75.0331020,4
-C,1,3,1,A
-H,1,3,3,40.1786001,-75.0330700,4,80.9,761504,1,100
+E,STARTED,1794674000,1,0,81.5,762584,1,100
+O,40.1782825,-75.0336045
+T,1,1,12,0,0,4,9200,40 -120 -980,1450,-z,120,1
+C,1,1,Y
+N,61,3300,420,30
+A,1,3,140,40,30,4
+H,1,3,3,43,35,4,81,1
 ```
 
 | Line | Fields |
 | --- | --- |
-| `E` | Event (`LAUNCH`, `STARTED`, `SAVED`, `DISCARDED`), time, hole, total throws, battery %, free memory in bytes, raw sensor log on (1) or off (0), motion samples per second the watch is delivering (0 until the first second of data; missing in earlier logs) |
-| `T` | A detected throw: hole, throw number, time, latitude, longitude, GPS quality (0 none to 4 good), then the motion: peak acceleration (milli-g); acceleration x y z at the peak; gravity x y z just before the throw; peak rotation (deg/s); the axis of fastest rotation with its sign; time above 2 g (ms); hand speed estimate (tenths of a mph); largest single-axis acceleration (milli-g) and rotation (deg/s) |
-| `A` | A throw added with START: hole, throw number, time, latitude, longitude, GPS quality |
-| `C` | How a throw was settled: hole, throw number, type (`1` backhand, `2` forehand, `4` other, or `X` not a throw), then how: `Y` START, `T` no answer in 5 seconds, `N` the next throw or the end of the round came first, `A` added with START. Earlier logs have no how field, `3` for putt, and the type picked by hand |
-| `N` | A spike too small to count as a throw: time, peak acceleration, peak rotation, axis, time above 2 g, gravity x y z. At most one every 5 seconds |
-| `H` | Hole ended at the basket: hole, throws on it, total throws, basket latitude, longitude and GPS quality, battery %, free memory, putts on the hole, motion samples per second (both missing in earlier logs) |
+| `E` | Event (`LAUNCH`, `STARTED`, `SAVED`, `DISCARDED`), time (seconds since 1 January 1970 UTC), hole, total throws, battery %, free memory in bytes, raw sensor log on (1) or off (0), motion samples per second the watch is delivering (0 until the first second of data) |
+| `O` | The round's first GPS fix: latitude, longitude. Positions in other lines are whole metres east and north of it |
+| `T` | A detected throw: hole, throw number, seconds since STARTED, metres east, metres north, GPS quality (0 none to 4 good), then the motion: peak acceleration (milli-g); gravity x y z just before the throw; peak rotation (deg/s); the axis of fastest rotation with its sign; time above 2 g (ms); type guess (`1` backhand, `2` forehand, `4` other) |
+| `A` | A backhand added with START: hole, throw number, seconds, metres east, metres north, GPS quality |
+| `C` | How a detected throw was settled: hole, throw number, then `Y` START, `T` no answer in 5 seconds, `N` the next throw or the end of the round came first, or `X` discarded with LAP |
+| `N` | A spike of at least 3 g (or 500 deg/s) that didn't count as a throw: seconds, peak acceleration, peak rotation, time above 2 g. At most one every 5 seconds |
+| `H` | Hole ended at the basket: hole, throws on it, total throws, metres east, metres north, GPS quality, battery %, putts on the hole |
 | `R` | Hole reopened: the hole |
 | `D` | Throw deleted: hole, throw number |
 
-Empty latitude and longitude mean there was no GPS fix. Motion values are in the
-watch's own axes. The gravity vector shows which way the watch face pointed just
-before the throw. The largest single-axis values show whether a sensor hit its
-limit: if many throws share the same maximum, that is the sensor's ceiling. Times
-are seconds since 1 January 1970 UTC.
+Empty positions mean there was no GPS fix. Motion values are in the watch's own
+axes. The gravity vector shows which way the watch face pointed just before the
+throw.
 
-Logs from earlier versions of the app use `M`, `F` and `U` lines for button
-marks instead; see the git history for their format.
+Logs before November 25, 2026 use epoch times, latitude and longitude in every
+line, a type in `C` and more motion fields; older ones use `M`, `F` and `U`
+lines for button marks. See the git history for those formats.
 
 ## Known limitations
 
@@ -201,11 +203,12 @@ These apply to the spike and are expected to change.
   throws until they are tuned from field data.
 - The hand speed is a rough estimate, not the disc's speed.
 - The backhand/forehand guess has only been checked on one thrower's drives.
-- On the Forerunner 55, putts are not detected and must be added with START.
+- On the Forerunner 55, tap-ins and short putts are not detected and must be
+  added with START.
 - A hole can be reopened only until the next throw, and its lap stays split.
 - There is no pause and resume. If the app closes during a round, the round is
   lost.
-- The log file keeps only the most recent 5 to 10 KB.
+- The log file keeps only the most recent 5 to 10 KB, about two rounds.
 - Courses are not named or saved, and there is no par.
 - Distances are shown in feet only, and every position is a single GPS fix. Expect
   errors of 10 to 30 feet; short distances, such as putts, are within GPS error.

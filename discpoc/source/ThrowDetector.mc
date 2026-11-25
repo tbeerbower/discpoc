@@ -40,7 +40,7 @@ class Swing {
 // level with some wrist rotation, otherwise a near miss that is only logged.
 // A jolt with little rotation, such as setting a bag down, is not a throw.
 // Without a gyroscope only acceleration is measured, so a throw is a spike
-// that reaches ACCEL_ONLY_MG instead.
+// that reaches ACCEL_ONLY_MG, or LATER_ACCEL_MG once the hole has a throw.
 // After a throw it ignores
 // motion for REFRACTORY_MS, so a run-up hitch or follow-through is not a
 // second throw.
@@ -55,8 +55,13 @@ class ThrowDetector {
     const MIN_THROW_DPS = 500;
     // Without a gyroscope only drives can be told from jogging: on the
     // Forerunner 55 drives peaked at 8250 mg or more, while jogging reached
-    // 5550 and putts 3750 to 4720. So putts there are added with START.
+    // 5550 and putts 3750 to 4720. So the first throw on a hole needs 7 g.
     const ACCEL_ONLY_MG = 7000;
+    // Later throws on a hole, often putts, need less. On an 18-hole round,
+    // missed putts reached 4700 to 5900 while walking and handling the disc
+    // after holing out reached 4600 once; below 4500 false throws grow and
+    // no more putts are caught. Tap-ins (under 2.5 g) are added with START.
+    const LATER_ACCEL_MG = 4500;
     // Style from the gravity z reading just before the throw: below -SIDE_MG
     // is a backhand, above it a forehand, between is Other. All 24 field
     // drives were at least 259 mg from zero.
@@ -71,6 +76,9 @@ class ThrowDetector {
 
     // Whether rotation is measured. Tests may change it before start().
     var gyro as Boolean = hasGyro();
+    // Throws already on the current hole, kept up to date by the app. Sets
+    // the acceleration-only threshold.
+    var throwsOnHole as Number = 0;
 
     private var _onSpike as Method(spike as Swing) as Void;
     private var _running as Boolean = false;
@@ -93,6 +101,11 @@ class ThrowDetector {
 
     function initialize(onSpike as Method(spike as Swing) as Void) {
         _onSpike = onSpike;
+    }
+
+    // The acceleration a throw needs without a gyroscope.
+    function accelOnlyMg() as Number {
+        return throwsOnHole == 0 ? ACCEL_ONLY_MG : LATER_ACCEL_MG;
     }
 
     function isRunning() as Boolean {
@@ -215,7 +228,7 @@ class ThrowDetector {
         if (gyro) {
             s.isThrow = s.peakDps >= THROW_DPS || (s.peakMg >= THROW_MG && s.peakDps >= MIN_THROW_DPS);
         } else {
-            s.isThrow = s.peakMg >= ACCEL_ONLY_MG;
+            s.isThrow = s.peakMg >= accelOnlyMg();
         }
         if (s.isThrow) {
             _quietUntilMs = s.peakMs + REFRACTORY_MS;

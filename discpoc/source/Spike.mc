@@ -4,6 +4,7 @@ import Toybox.Application;
 import Toybox.Attention;
 import Toybox.FitContributor;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.Position;
 import Toybox.SensorLogging;
 import Toybox.System;
@@ -22,21 +23,25 @@ import Toybox.WatchUi;
 // hole and closes its lap. End and save ends the last hole the same way
 // without opening a new lap.
 //
-// Log lines are kept short because the watch caps the log file at about 5 KB
-// (plus one .BAK of the same size):
+// The watch caps the log file at about 5 KB and keeps one older .BAK of the
+// same size, so a round must stay well under 5 KB to survive whole. Lines are
+// kept short: times are seconds since STARTED, and positions are metres east
+// and north of the first fix of the round, which O gives once.
 //   E,<event: LAUNCH STARTED SAVED DISCARDED>,<epoch>,<hole>,<total throws>,<battery %>,<free bytes>,<raw sensor log 1/0>,<samples/s>
-//   T,<hole>,<throw>,<epoch>,<lat>,<lon>,<gps quality>,<peak mg>,<ax ay az>,<gx gy gz>,<peak deg/s>,<axis>,<ms over 2 g>,<mph x10>,<max axis mg>,<max axis deg/s>
-//   A,<hole>,<throw>,<epoch>,<lat>,<lon>,<gps quality>
-//   N,<epoch>,<peak mg>,<peak deg/s>,<axis>,<ms over 2 g>,<gx gy gz>
-//   C,<hole>,<throw>,<type: 1 backhand 2 forehand 4 other, or X not a throw>,<how: Y START, T timed out, N next throw or round ended, A added with START>
-//   H,<hole ended>,<throws on it>,<total throws>,<lat>,<lon>,<gps quality>,<battery %>,<free bytes>,<putts>,<samples/s>
+//   O,<lat>,<lon>
+//   T,<hole>,<throw>,<s>,<east m>,<north m>,<gps quality>,<peak mg>,<gx gy gz>,<peak deg/s>,<axis>,<ms over 2 g>,<type>
+//   A,<hole>,<throw>,<s>,<east m>,<north m>,<gps quality>
+//   N,<s>,<peak mg>,<peak deg/s>,<ms over 2 g>
+//   C,<hole>,<throw>,<how: Y START, T timed out, N next throw or round ended, X not a throw>
+//   H,<hole ended>,<throws on it>,<total throws>,<east m>,<north m>,<gps quality>,<battery %>,<putts>
 //   R,<hole reopened>
 //   D,<hole>,<throw deleted>
-// T is a detected throw and A one added with START. N is a smaller spike that
-// was not taken as a throw. In T, a is the acceleration vector at the peak
-// and g the gravity vector just before the spike, both in milli-g in the
-// watch's axes; axis is the axis the wrist turned around fastest, with its
-// sign. H marks the basket. An empty lat/lon means there was no GPS fix.
+// T is a detected throw, with its type 1 backhand, 2 forehand or 4 other, and
+// A a backhand added with START, which needs no C. N is a spike of at least
+// N_MIN_MG (or N_MIN_DPS) that was not taken as a throw. In T, g is the
+// gravity vector just before the spike in milli-g in the watch's axes; axis
+// is the axis the wrist turned around fastest, with its sign. H marks the
+// basket. An empty position means there was no GPS fix.
 class Spike {
     const LAP_THROWS_FIELD_ID = 0;
     const TOTAL_THROWS_FIELD_ID = 1;
@@ -45,6 +50,9 @@ class Spike {
     const RAW_KEY = "raw";
     // Seconds to answer the throw question before it counts as a throw.
     const CONFIRM_S = 5;
+    // Smaller spikes are not logged: walking reaches them all the time.
+    const N_MIN_MG = 3000;
+    const N_MIN_DPS = 500;
 
     var round as Round;
     var tracker as Tracker;
@@ -65,6 +73,11 @@ class Spike {
     private var _confirmTimer as Timer.Timer?;
     // Seconds left on the throw question, shown as a countdown.
     var confirmLeft as Number = 0;
+    // Epoch seconds when the round started; log times count from it.
+    private var _startS as Number = 0;
+    // First fix of the round; log positions are metres from it.
+    private var _originLat as Double?;
+    private var _originLon as Double?;
 
     function initialize() {
         round = new Round();
@@ -114,8 +127,7 @@ class Spike {
         var fix = freshFix();
         recordThrow(fix, null, Round.TYPE_BACKHAND);
         var n = round.throwsThisHole();
-        System.println("A," + round.hole + "," + n + "," + Time.now().value() + "," + position(fix));
-        System.println("C," + round.hole + "," + n + "," + Round.TYPE_BACKHAND + ",A");
+        System.println("A," + round.hole + "," + n + "," + seconds() + "," + position(fix));
         if (status.equals("")) {
             status = "Throw " + n + " added";
         }
@@ -160,10 +172,9 @@ class Spike {
         var fix = freshFix();
         updateFields();
         round.endHole(fix == null ? null : fix.lat, fix == null ? null : fix.lon);
-        var stats = System.getSystemStats();
+        detector.throwsOnHole = 0;
         System.println("H," + ended + "," + throws + "," + round.totalThrows() + "," + position(fix)
-            + "," + stats.battery.format("%.1f") + "," + stats.freeMemory + "," + round.puttsOnHole(ended)
-            + "," + detector.measuredRate);
+            + "," + System.getSystemStats().battery.format("%.0f") + "," + round.puttsOnHole(ended));
         return fix;
     }
 
@@ -173,16 +184,17 @@ class Spike {
             return;
         }
         if (!s.isThrow) {
-            System.println("N," + Time.now().value() + "," + s.peakMg + "," + s.peakDps + "," + s.axis
-                + "," + s.durMs + "," + s.gx + " " + s.gy + " " + s.gz);
+            if (s.peakMg >= N_MIN_MG || s.peakDps >= N_MIN_DPS) {
+                System.println("N," + seconds() + "," + s.peakMg + "," + s.peakDps + "," + s.durMs);
+            }
             return;
         }
         var fix = freshFix();
-        var i = recordThrow(fix, s, detector.typeOf(s));
-        System.println("T," + round.hole + "," + round.throwsThisHole() + "," + Time.now().value()
-            + "," + position(fix) + "," + s.peakMg + "," + s.ax + " " + s.ay + " " + s.az
-            + "," + s.gx + " " + s.gy + " " + s.gz + "," + s.peakDps + "," + s.axis + "," + s.durMs
-            + "," + s.mphX10 + "," + s.maxAxisMg + "," + s.maxAxisDps);
+        var type = detector.typeOf(s);
+        var i = recordThrow(fix, s, type);
+        System.println("T," + round.hole + "," + round.throwsThisHole() + "," + seconds()
+            + "," + position(fix) + "," + s.peakMg + "," + s.gx + " " + s.gy + " " + s.gz
+            + "," + s.peakDps + "," + s.axis + "," + s.durMs + "," + type);
         ask(i);
     }
 
@@ -265,7 +277,7 @@ class Spike {
             System.println(line + "X");
             status = "Throw removed";
         } else {
-            System.println(line + round.throws[i][5] + "," + how);
+            System.println(line + how);
         }
         WatchUi.requestUpdate();
     }
@@ -362,6 +374,10 @@ class Spike {
             { :mesgType => FitContributor.MESG_TYPE_SESSION, :units => "throws" });
         session.start();
         _session = session;
+        _startS = Time.now().value();
+        _originLat = null;
+        _originLon = null;
+        detector.throwsOnHole = 0;
         detector.start();
         status = "";
         logEvent("STARTED");
@@ -370,6 +386,7 @@ class Spike {
     }
 
     private function updateFields() as Void {
+        detector.throwsOnHole = round.throwsThisHole();
         var lap = _lapThrows;
         if (lap != null) {
             var n = round.throwsThisHole() - _lapBase;
@@ -391,12 +408,29 @@ class Spike {
         return fix;
     }
 
-    // "lat,lon,quality" for the log, or ",,0" without a fix.
-    private static function position(fix as Fix?) as String {
+    // Seconds since the round started, for the log.
+    private function seconds() as Number {
+        return Time.now().value() - _startS;
+    }
+
+    // "east,north,quality" for the log: whole metres from the round's first
+    // fix, which is logged once as O. ",,0" without a fix.
+    private function position(fix as Fix?) as String {
         if (fix == null) {
             return ",,0";
         }
-        return fix.lat.format("%.7f") + "," + fix.lon.format("%.7f") + "," + fix.quality;
+        var lat0 = _originLat;
+        var lon0 = _originLon;
+        if (lat0 == null || lon0 == null) {
+            lat0 = fix.lat;
+            lon0 = fix.lon;
+            _originLat = lat0;
+            _originLon = lon0;
+            System.println("O," + lat0.format("%.7f") + "," + lon0.format("%.7f"));
+        }
+        var east = (fix.lon - lon0) * 111320.0d * Math.cos(Math.toRadians(lat0));
+        var north = (fix.lat - lat0) * 110574.0d;
+        return Math.round(east).toNumber() + "," + Math.round(north).toNumber() + "," + fix.quality;
     }
 
     // Simulator and debug builds only: a fake throw for trying the flow.

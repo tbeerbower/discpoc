@@ -206,6 +206,16 @@ function testDetectorNoGyro(logger as Logger) as Boolean {
     t = feed(d, t, 100, 0, 0, 1000, 0.0f);
     Test.assertEqual(sink.swings.size(), 2);
     Test.assert(sink.swings[1].isThrow);
+    // Once the hole has a throw, a 5 g putt counts but 4 g does not.
+    d.throwsOnHole = 1;
+    t = feed(d, t + 6000, 5, 4000, 0, 1000, 0.0f);
+    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
+    Test.assertEqual(sink.swings.size(), 3);
+    Test.assert(!sink.swings[2].isThrow);
+    t = feed(d, t + 6000, 5, 5000, 0, 1000, 0.0f);
+    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
+    Test.assertEqual(sink.swings.size(), 4);
+    Test.assert(sink.swings[3].isThrow);
     return true;
 }
 
