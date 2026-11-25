@@ -175,6 +175,14 @@ class Round {
         return n;
     }
 
+    function totalPutts() as Number {
+        var n = 0;
+        for (var h = 1; h <= hole; h++) {
+            n += puttsOnHole(h);
+        }
+        return n;
+    }
+
     // Straight-line distance in feet from the first throw of a hole (the
     // tee) to its basket.
     function holeLengthFeet(h as Number) as Float? {

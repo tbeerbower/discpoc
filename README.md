@@ -142,6 +142,20 @@ The watch caps the file at about 5 KB and then rolls it over to `discpoc.BAK`, s
 empty the log before a round and copy both files afterward. See the
 [user guide](docs/user-guide.md#the-log-file) for the steps and the format.
 
+### Read a round from the activity file
+
+The app writes each throw into the activity file itself (hole, throw count and
+type every second; hole, throws and putts per lap). To print a round from an
+activity file copied off the watch or exported from Garmin Connect:
+
+```bash
+python3 tools/fit_round.py path/to/activity.fit
+```
+
+Add `--json` for machine-readable output. The script uses only the Python
+standard library and is the reference for reading rounds elsewhere, such as in
+a web app. The field layout is described at the top of `Spike.mc`.
+
 ## Design notes
 
 - Distances are stored in meters and converted to feet for display.

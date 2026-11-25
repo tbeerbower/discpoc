@@ -42,9 +42,34 @@ import Toybox.WatchUi;
 // gravity vector just before the spike in milli-g in the watch's axes; axis
 // is the axis the wrist turned around fastest, with its sign. H marks the
 // basket. An empty position means there was no GPS fix.
+//
+// The activity file carries the round too, so it can be read without the log:
+//   record (every second): hole, hole_throws (throws on that hole so far) and
+//     throw_type (type of the hole's latest throw: 1 backhand, 2 forehand,
+//     4 other, plus 16 when added with START), throw_lat and throw_lon
+//     (where the hole's latest throw was made, in semicircles like the
+//     record's own position; invalid without a fix). A throw is where
+//     hole_throws goes up; where it goes down, the hole's latest throws were
+//     removed. The watch may save a record only every few seconds (smart
+//     recording), so the throw's own position is kept rather than relying
+//     on the record's.
+//   lap (one per LAP): hole, throws and putts.
+//   session: total_throws and total_putts.
 class Spike {
     const LAP_THROWS_FIELD_ID = 0;
     const TOTAL_THROWS_FIELD_ID = 1;
+    const REC_HOLE_FIELD_ID = 2;
+    const REC_THROWS_FIELD_ID = 3;
+    const REC_TYPE_FIELD_ID = 4;
+    const LAP_HOLE_FIELD_ID = 5;
+    const LAP_PUTTS_FIELD_ID = 6;
+    const TOTAL_PUTTS_FIELD_ID = 7;
+    const REC_LAT_FIELD_ID = 8;
+    const REC_LON_FIELD_ID = 9;
+    // The FIT invalid value for a signed 32-bit field.
+    const NO_POSITION = 0x7FFFFFFF;
+    // Added to throw_type for a throw added with START.
+    const ADDED_FLAG = 16;
     // A fix older than this is not used as a position.
     const FIX_MAX_AGE_S = 5;
     const RAW_KEY = "raw";
@@ -66,6 +91,14 @@ class Spike {
     private var _session as ActivityRecording.Session?;
     private var _lapThrows as FitContributor.Field?;
     private var _totalThrows as FitContributor.Field?;
+    private var _recHole as FitContributor.Field?;
+    private var _recThrows as FitContributor.Field?;
+    private var _recType as FitContributor.Field?;
+    private var _recLat as FitContributor.Field?;
+    private var _recLon as FitContributor.Field?;
+    private var _lapHole as FitContributor.Field?;
+    private var _lapPutts as FitContributor.Field?;
+    private var _totalPutts as FitContributor.Field?;
     // Throws on the current hole already counted in an earlier lap. Nonzero
     // only after a hole is reopened, since its LAP has already closed a lap.
     private var _lapBase as Number = 0;
@@ -155,6 +188,8 @@ class Spike {
             session.addLap();
         }
         _lapBase = 0;
+        setField(_lapPutts, 0);
+        updateFields();
         status = fix == null ? "No GPS: basket not marked"
             : "Hole " + ended + ": " + throws + (throws == 1 ? " throw" : " throws")
                 + ", " + round.puttsOnHole(ended) + " putt" + (round.puttsOnHole(ended) == 1 ? "" : "s");
@@ -173,6 +208,8 @@ class Spike {
         updateFields();
         round.endHole(fix == null ? null : fix.lat, fix == null ? null : fix.lon);
         detector.throwsOnHole = 0;
+        setField(_lapPutts, round.puttsOnHole(ended));
+        setField(_totalPutts, round.totalPutts());
         System.println("H," + ended + "," + throws + "," + round.totalThrows() + "," + position(fix)
             + "," + System.getSystemStats().battery.format("%.0f") + "," + round.puttsOnHole(ended));
         return fix;
@@ -206,6 +243,9 @@ class Spike {
             fix == null ? 0 : fix.quality, Time.now().value(),
             s == null ? 0 : s.peakMg, s == null ? 0 : s.peakDps, s == null ? 0 : s.mphX10);
         round.setType(i, type);
+        setField(_recType, type + (s == null ? ADDED_FLAG : 0));
+        setField(_recLat, fix == null ? NO_POSITION : semicircles(fix.lat));
+        setField(_recLon, fix == null ? NO_POSITION : semicircles(fix.lon));
         updateFields();
         status = fix == null ? "No GPS fix" : "";
         return i;
@@ -322,9 +362,12 @@ class Spike {
         var session = _session;
         if (session != null) {
             if (save && round.throwsThisHole() > 0) {
+                // The lap keeps the ended hole's values: no updateFields(),
+                // which would move them on to the next hole.
                 markBasket();
+            } else {
+                updateFields();
             }
-            updateFields();
             session.stop();
             if (save) {
                 session.save();
@@ -336,6 +379,14 @@ class Spike {
         _lapBase = 0;
         _lapThrows = null;
         _totalThrows = null;
+        _recHole = null;
+        _recThrows = null;
+        _recType = null;
+        _recLat = null;
+        _recLon = null;
+        _lapHole = null;
+        _lapPutts = null;
+        _totalPutts = null;
         logEvent(save ? "SAVED" : "DISCARDED");
         status = (save ? "Saved: " : "Discarded: ") + round.holesCompleted() + " holes";
         round.active = false;
@@ -372,6 +423,28 @@ class Spike {
             { :mesgType => FitContributor.MESG_TYPE_LAP, :units => "throws" });
         _totalThrows = session.createField("total_throws", TOTAL_THROWS_FIELD_ID, FitContributor.DATA_TYPE_UINT16,
             { :mesgType => FitContributor.MESG_TYPE_SESSION, :units => "throws" });
+        _recHole = session.createField("hole", REC_HOLE_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD });
+        _recThrows = session.createField("hole_throws", REC_THROWS_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD, :units => "throws" });
+        _recType = session.createField("throw_type", REC_TYPE_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD });
+        _recLat = session.createField("throw_lat", REC_LAT_FIELD_ID, FitContributor.DATA_TYPE_SINT32,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD, :units => "semicircles" });
+        _recLon = session.createField("throw_lon", REC_LON_FIELD_ID, FitContributor.DATA_TYPE_SINT32,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD, :units => "semicircles" });
+        _lapHole = session.createField("hole", LAP_HOLE_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_LAP });
+        _lapPutts = session.createField("putts", LAP_PUTTS_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_LAP, :units => "putts" });
+        _totalPutts = session.createField("total_putts", TOTAL_PUTTS_FIELD_ID, FitContributor.DATA_TYPE_UINT16,
+            { :mesgType => FitContributor.MESG_TYPE_SESSION, :units => "putts" });
+        setField(_recType, 0);
+        setField(_recLat, NO_POSITION);
+        setField(_recLon, NO_POSITION);
+        setField(_lapPutts, 0);
+        setField(_totalPutts, 0);
+        updateFields();
         session.start();
         _session = session;
         _startS = Time.now().value();
@@ -385,16 +458,25 @@ class Spike {
         WatchUi.requestUpdate();
     }
 
+    // Brings the throw counts in the activity file up to date.
     private function updateFields() as Void {
-        detector.throwsOnHole = round.throwsThisHole();
-        var lap = _lapThrows;
-        if (lap != null) {
-            var n = round.throwsThisHole() - _lapBase;
-            lap.setData(n < 0 ? 0 : n);
-        }
-        var total = _totalThrows;
-        if (total != null) {
-            total.setData(round.totalThrows());
+        var n = round.throwsThisHole();
+        detector.throwsOnHole = n;
+        setField(_lapThrows, n - _lapBase < 0 ? 0 : n - _lapBase);
+        setField(_totalThrows, round.totalThrows());
+        setField(_recHole, round.hole);
+        setField(_recThrows, n);
+        setField(_lapHole, round.hole);
+    }
+
+    // Degrees to FIT semicircles (2^31 per 180 degrees).
+    private static function semicircles(deg as Double) as Number {
+        return (deg * 2147483648.0d / 180.0d).toNumber();
+    }
+
+    private static function setField(field as FitContributor.Field?, value as Number) as Void {
+        if (field != null) {
+            field.setData(value);
         }
     }
 

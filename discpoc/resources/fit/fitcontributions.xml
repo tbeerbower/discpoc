@@ -4,5 +4,11 @@
             dataLabel="@Strings.throws_label" unitLabel="@Strings.throws_units" />
         <fitField id="1" displayInActivitySummary="true" sortOrder="1" precision="0"
             dataLabel="@Strings.total_throws_label" unitLabel="@Strings.throws_units" />
+        <fitField id="5" displayInActivityLaps="true" sortOrder="2" precision="0"
+            dataLabel="@Strings.hole_label" unitLabel="@Strings.hole_units" />
+        <fitField id="6" displayInActivityLaps="true" sortOrder="3" precision="0"
+            dataLabel="@Strings.putts_label" unitLabel="@Strings.putts_units" />
+        <fitField id="7" displayInActivitySummary="true" sortOrder="4" precision="0"
+            dataLabel="@Strings.total_putts_label" unitLabel="@Strings.putts_units" />
     </fitContributions>
 </resources>

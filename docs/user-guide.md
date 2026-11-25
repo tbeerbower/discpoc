@@ -136,14 +136,24 @@ detected throw. It is not in the watch build.
 A saved round syncs to Garmin Connect as a Disc Golf activity with:
 
 - the GPS track, time and heart rate
-- one lap per hole, with a **Throws** value for each. A lap runs from one LAP
-  press to the next, so it includes the walk to the tee before the hole. A
-  reopened hole is split over two laps, each counting only its own throws
-- a **Total Throws** value in the activity summary
-- with **Raw sensor log** on, the raw motion data. It makes the file larger. To
-  get it, download the original file from Garmin Connect (Export Original)
+- one lap per hole, with **Hole**, **Throws** and **Putts** values. A lap runs
+  from one LAP press to the next, so it includes the walk to the tee before the
+  hole, and it ends at the basket. A reopened hole is split over two laps, each
+  counting only its own throws
+- **Total Throws** and **Total Putts** in the activity summary
+- every throw: each second of the recording also stores the hole, the throws on
+  it so far and the type of its latest throw. A throw is where that count goes
+  up, so its time and position are known. Garmin Connect doesn't show these
+  values, but other software can read them from the original file
+- with **Raw sensor log** on, the raw motion data. It makes the file larger
 
-Throw types, positions and the motion measurements are in the log file.
+To get the original file, use Export Original in Garmin Connect, or copy it
+from the watch's `GARMIN/Activity` folder. `tools/fit_round.py` in this repository
+reads a round from it, hole by hole and throw by throw, with distances and
+putts; add `--json` for machine-readable output. Activities from before
+November 25, 2026 have only the per-lap throw counts.
+
+The motion measurements behind each throw are in the log file.
 
 ## The log file
 
