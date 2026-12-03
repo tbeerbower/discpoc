@@ -154,8 +154,8 @@ function testDetector(logger as Logger) as Boolean {
     // Calm, face up.
     var t = feed(d, 0, 200, 0, 0, 1000, 0.0f);
     Test.assertEqual(sink.swings.size(), 0);
-    // A throw: 6 g along x for 50 ms, turning fast around -z.
-    t = feed(d, t, 5, 6000, 0, 1000, -1500.0f);
+    // A drive: 6 g along x for 500 ms, turning fast around -z.
+    t = feed(d, t, 50, 6000, 0, 1000, -1500.0f);
     t = feed(d, t, 100, 0, 0, 1000, 0.0f);
     Test.assertEqual(sink.swings.size(), 1);
     var s = sink.swings[0];
@@ -166,7 +166,8 @@ function testDetector(logger as Logger) as Boolean {
     Test.assertEqual(s.peakDps, 1500);
     Test.assertEqual(s.axis, "-z");
     Test.assert(s.gz > 900 && s.gx.abs() < 50);
-    Test.assertEqual(s.durMs, 50);
+    Test.assertEqual(s.durMs, 500);
+    d.throwsOnHole = 1;
     // A follow-through two seconds later is ignored.
     t = feed(d, t, 5, 6000, 0, 1000, 0.0f);
     t = feed(d, t, 100, 0, 0, 1000, 0.0f);
@@ -181,11 +182,23 @@ function testDetector(logger as Logger) as Boolean {
     t = feed(d, t, 100, 0, 0, 1000, 0.0f);
     Test.assertEqual(sink.swings.size(), 3);
     Test.assert(!sink.swings[2].isThrow);
-    // A putt: over 3 g, turning at 600 deg/s.
-    t = feed(d, t + 6000, 5, 4500, 0, 1000, 600.0f);
+    // A putt: 3.5 g for 300 ms, turning at 400 deg/s.
+    t = feed(d, t + 6000, 30, 3500, 0, 1000, 400.0f);
     t = feed(d, t, 100, 0, 0, 1000, 0.0f);
     Test.assertEqual(sink.swings.size(), 4);
     Test.assert(sink.swings[3].isThrow);
+    // A 100 ms flick, however hard and fast, is not.
+    t = feed(d, t + 6000, 10, 9000, 0, 1000, 1500.0f);
+    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
+    Test.assertEqual(sink.swings.size(), 5);
+    Test.assert(!sink.swings[4].isThrow);
+    // As a hole's first throw, a 300 ms swing is a practice swing, not a
+    // throw, though it would be one later on the hole.
+    d.throwsOnHole = 0;
+    t = feed(d, t + 6000, 30, 6000, 0, 1000, 1500.0f);
+    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
+    Test.assertEqual(sink.swings.size(), 6);
+    Test.assert(!sink.swings[5].isThrow);
     Test.assertEqual(ThrowDetector.dominantAxis(1.0f, -5.0f, 2.0f), "-y");
     return true;
 }

@@ -50,9 +50,21 @@ class ThrowDetector {
     const START_DPS = 500;
     const THROW_MG = 3000;
     const THROW_DPS = 800;
-    // An acceleration-only throw must also turn the wrist at least this fast.
-    // Field putts turned at 600 deg/s or more; false throws at 35 and 269.
-    const MIN_THROW_DPS = 500;
+    // A throw over THROW_MG must also turn the wrist at least this fast.
+    // On the Dec 1 round, putts the old 500 missed turned at 359 to 496
+    // deg/s; jolts with that much acceleration turned at 250 or less.
+    const MIN_THROW_DPS = 350;
+    // And every throw stays over 2 g at least this long. On the Dec 1 round
+    // every real throw and putt lasted 240 ms or more, while 15 of 16 false
+    // throws (wrist flicks, follow-throughs, steps) lasted 180 or less. On
+    // Dec 2 a 220 ms spike while walking to the disc (3.2 g, 480 deg/s)
+    // would otherwise have counted.
+    const MIN_THROW_MS = 230;
+    // The first throw on a hole, almost always a drive, must last longer.
+    // On the Dec 1 round every drive stayed over 2 g for 600 ms or more,
+    // while a practice swing on the tee lasted 280. A soft tee shot on a
+    // short hole may be missed; add it with START.
+    const FIRST_THROW_MS = 400;
     // Without a gyroscope only drives can be told from jogging: on the
     // Forerunner 55 drives peaked at 8250 mg or more, while jogging reached
     // 5550 and putts 3750 to 4720. So the first throw on a hole needs 7 g.
@@ -226,7 +238,8 @@ class ThrowDetector {
         var ms = _speedSum * 9.81f / 1000.0f * _dtMs / 1000.0f;
         s.mphX10 = (ms * 2.23694f * 10.0f).toNumber();
         if (gyro) {
-            s.isThrow = s.peakDps >= THROW_DPS || (s.peakMg >= THROW_MG && s.peakDps >= MIN_THROW_DPS);
+            s.isThrow = s.durMs >= (throwsOnHole == 0 ? FIRST_THROW_MS : MIN_THROW_MS)
+                && (s.peakDps >= THROW_DPS || (s.peakMg >= THROW_MG && s.peakDps >= MIN_THROW_DPS));
         } else {
             s.isThrow = s.peakMg >= accelOnlyMg();
         }

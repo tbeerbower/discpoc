@@ -22,8 +22,9 @@ What works today: the app compiles for the Fenix 7 Pro and its unit tests pass i
 the simulator. Button-marked rounds (GPS capture, the compact log) have been
 played on the watch; that version is in the git history. The current version
 tests automatic throw detection from the accelerometer and gyroscope: each throw
-is detected, recorded where it was thrown from and confirmed with its type, and
-LAP marks the basket. It has not yet been tried on the watch.
+is detected and recorded where it was thrown from with a guessed type, with no
+question to answer, and LAP marks the basket. It has been played on a few rounds
+and is still being tuned.
 
 ## Documentation
 

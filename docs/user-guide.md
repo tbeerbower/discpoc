@@ -45,25 +45,24 @@ the screen never adds a throw.
 2. **Press START** on the first tee. The round, the recording and throw detection
    begin.
 3. **Throw.** The watch picks up the throw from your wrist and records it at the
-   spot you threw from. It buzzes three times hard, beeps if the watch's sounds
-   are on, and shows **Throw n detected** with a 5-second countdown:
-   - **START** confirms it.
-   - **LAP** discards it, for example when you tossed a disc to a friend or
-     jogged.
-   - **When the countdown runs out**, or your next throw comes first, it is
-     confirmed.
-   So don't press LAP to end a hole while the question is still showing.
+   spot you threw from. It buzzes four times at full strength, lights the
+   screen, beeps three times if the watch's alert tones are on, and shows
+   **Throw n detected**. There is nothing to answer. If it wasn't a throw,
+   remove it with **Delete last throw** in the menu (see
+   [Fixing mistakes](#fixing-mistakes)).
 4. **Missed throw?** If the watch didn't buzz, press START. It adds a backhand
-   where you are standing, with no question. So press it before you walk away
-   from where you threw. On the Forerunner 55, add tap-ins and short putts this
-   way.
+   where you are standing. So press it before you walk away
+   from where you threw. Add tap-ins this way, and on the Forerunner 55 short
+   putts too.
 5. **At the basket**, once the disc is in, stand by the basket and press
    BACK/LAP. The basket is marked, the hole ends and its lap closes right away.
    The data page shows the next hole, with a message such as **Hole 3: 4 throws,
    2 putts**.
 6. **On the last hole, don't press LAP.** At the basket, press UP, choose **End
-   and save**, and confirm. That marks the last basket and saves the round. If you
-   press LAP first, the activity gets a short empty lap at the end.
+   and save**, and answer **Yes** to **Save round?**. That marks the last basket
+   and saves the round; nothing is saved until you answer Yes. If you press LAP
+   first, the activity gets a short empty lap at the end, and if a throw is
+   detected after that LAP, delete it first or it becomes an extra hole.
 
 **The type is recorded but not shown when a throw is detected.** It is guessed
 from how the watch face was tilted just before the throw:
@@ -75,19 +74,25 @@ guess shows on the Throws page and in the log.
 feet of it (circle 1) counts as a putt. With GPS error, throws near 33 feet can
 land on either side.
 
-A spike counts as a throw when the wrist turns at 800 degrees per second or more,
-or when it reaches 3 g while turning at 500 or more. A jolt with little turning,
-such as a bump or setting your bag down, is ignored. On the Forerunner 55, which
+A spike counts as a throw when it stays above 2 g for at least 0.23 seconds (0.4
+seconds for a hole's first throw, so a practice swing on the tee isn't counted) and
+the wrist turns at 800 degrees per second or more, or reaches 3 g while turning
+at 350 or more. That catches drives, approaches and most putts. It ignores
+quick wrist flicks, steps and follow-throughs, and jolts with little turning,
+such as setting your bag down. Tap-ins move the wrist no more than walking
+does, so add them with START. A soft tee shot on a short hole may also be missed;
+add it with START too, so the next throw is judged as a later one. On the Forerunner 55, which
 cannot measure turning, the first throw on a hole must reach 7 g: drives do,
 but jogging doesn't. Later throws on the hole need only 4.5 g, which catches
 longer putts but not tap-ins or short putts. Jogging can reach 4.5 g, so after
-the first throw a jog may be detected; discard it with LAP. After a throw the watch ignores motion for 5 seconds, so a hitch in your run-up or
+the first throw a jog may be detected; delete it from the menu. After a throw the watch ignores motion for 5 seconds, so a hitch in your run-up or
 your follow-through is not counted as a second throw.
 
 ### Fixing mistakes
 
-- **A throw counted that wasn't one**: press LAP while it says **detected**, or afterwards
-  use **Delete last throw** in the menu.
+- **A throw counted that wasn't one**: use **Delete last throw** in the menu.
+  It removes the most recent throw on the current hole, so do it before the
+  next throw. Don't press LAP for this: LAP always ends the hole.
 - **A throw removed by mistake**: press START to add it back where you stand.
 - **LAP pressed too early**: choose **Reopen hole** in the menu before your next
   throw.
@@ -101,7 +106,7 @@ Press DOWN, swipe up or tap the screen to switch between the two pages.
 | Page | Shows |
 | --- | --- |
 | Data | The GPS dot, **HOLE** and **THROWS** (on this hole) large, the round **Total** below, and messages in orange at the top |
-| Throws | The throws on the current hole, or on the hole just ended until your next throw: number, type (**Putt** for a throw within 33 feet of the basket, once it is marked), distance and peak wrist rotation. Up to the last 6 are shown; a throw still waiting for an answer is grey |
+| Throws | The throws on the current hole, or on the hole just ended until your next throw: number, type (**Putt** for a throw within 33 feet of the basket, once it is marked), distance and peak wrist rotation. Up to the last 6 are shown |
 
 A throw's distance runs from where it was thrown to where the next one was thrown,
 or to the basket for the last throw of a hole. So it shows `--` until that next
@@ -177,8 +182,7 @@ during it. The raw sensor log in the activity file is the backup.
 ```
 E,STARTED,1794674000,1,0,81.5,762584,1,100
 O,40.1782825,-75.0336045
-T,1,1,12,0,0,4,9200,40 -120 -980,1450,-z,120,1
-C,1,1,Y
+T,1,1,12,0,0,4,9200,40 -120 -980,1450,-z,620,1
 N,61,3300,420,30
 A,1,3,140,40,30,4
 H,1,3,3,43,35,4,81,1
@@ -190,8 +194,7 @@ H,1,3,3,43,35,4,81,1
 | `O` | The round's first GPS fix: latitude, longitude. Positions in other lines are whole metres east and north of it |
 | `T` | A detected throw: hole, throw number, seconds since STARTED, metres east, metres north, GPS quality (0 none to 4 good), then the motion: peak acceleration (milli-g); gravity x y z just before the throw; peak rotation (deg/s); the axis of fastest rotation with its sign; time above 2 g (ms); type guess (`1` backhand, `2` forehand, `4` other) |
 | `A` | A backhand added with START: hole, throw number, seconds, metres east, metres north, GPS quality |
-| `C` | How a detected throw was settled: hole, throw number, then `Y` START, `T` no answer in 5 seconds, `N` the next throw or the end of the round came first, or `X` discarded with LAP |
-| `N` | A spike of at least 3 g (or 500 deg/s) that didn't count as a throw: seconds, peak acceleration, peak rotation, time above 2 g. At most one every 5 seconds |
+| `N` | A spike of at least 3 g (or 700 deg/s) that didn't count as a throw: seconds, peak acceleration, peak rotation, time above 2 g. At most one every 5 seconds |
 | `H` | Hole ended at the basket: hole, throws on it, total throws, metres east, metres north, GPS quality, battery %, putts on the hole |
 | `R` | Hole reopened: the hole |
 | `D` | Throw deleted: hole, throw number |
@@ -200,7 +203,8 @@ Empty positions mean there was no GPS fix. Motion values are in the watch's own
 axes. The gravity vector shows which way the watch face pointed just before the
 throw.
 
-Logs before November 25, 2026 use epoch times, latitude and longitude in every
+Logs before December 2, 2026 also have a `C` line after each `T`, saying how
+its question was answered. Logs before November 25, 2026 use epoch times, latitude and longitude in every
 line, a type in `C` and more motion fields; older ones use `M`, `F` and `U`
 lines for button marks. See the git history for those formats.
 
@@ -209,8 +213,8 @@ lines for button marks. See the git history for those formats.
 These apply to the spike and are expected to change.
 
 - The watch must be on the throwing wrist, and right-handed throwing is assumed.
-- Detection thresholds are first guesses: expect missed putts and some false
-  throws until they are tuned from field data.
+- Detection is tuned on a few rounds by one player. Expect the odd practice
+  swing to count, and tap-ins to need START.
 - The hand speed is a rough estimate, not the disc's speed.
 - The backhand/forehand guess has only been checked on one thrower's drives.
 - On the Forerunner 55, tap-ins and short putts are not detected and must be

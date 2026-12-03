@@ -9,7 +9,6 @@ import Toybox.Position;
 import Toybox.SensorLogging;
 import Toybox.System;
 import Toybox.Time;
-import Toybox.Timer;
 import Toybox.WatchUi;
 
 // Ties the round, the GPS, the throw detector and the activity recording
@@ -17,9 +16,8 @@ import Toybox.WatchUi;
 //
 // The watch detects each throw from a spike in wrist motion, records it
 // where it was thrown from with a type guessed from the wrist angle, and
-// asks whether it was a throw: START yes, LAP no, and no answer within
-// CONFIRM_S seconds (or a next throw first) counts as yes. START adds a throw the
-// watch missed, and LAP, pressed at the basket, marks the basket, ends the
+// alerts as strongly as it can. There is no question: a false throw is
+// removed with Delete last throw. START adds a throw the watch missed, and LAP, pressed at the basket, marks the basket, ends the
 // hole and closes its lap. End and save ends the last hole the same way
 // without opening a new lap.
 //
@@ -32,7 +30,6 @@ import Toybox.WatchUi;
 //   T,<hole>,<throw>,<s>,<east m>,<north m>,<gps quality>,<peak mg>,<gx gy gz>,<peak deg/s>,<axis>,<ms over 2 g>,<type>
 //   A,<hole>,<throw>,<s>,<east m>,<north m>,<gps quality>
 //   N,<s>,<peak mg>,<peak deg/s>,<ms over 2 g>
-//   C,<hole>,<throw>,<how: Y START, T timed out, N next throw or round ended, X not a throw>
 //   H,<hole ended>,<throws on it>,<total throws>,<east m>,<north m>,<gps quality>,<battery %>,<putts>
 //   R,<hole reopened>
 //   D,<hole>,<throw deleted>
@@ -74,10 +71,9 @@ class Spike {
     const FIX_MAX_AGE_S = 5;
     const RAW_KEY = "raw";
     // Seconds to answer the throw question before it counts as a throw.
-    const CONFIRM_S = 5;
     // Smaller spikes are not logged: walking reaches them all the time.
     const N_MIN_MG = 3000;
-    const N_MIN_DPS = 500;
+    const N_MIN_DPS = 700;
 
     var round as Round;
     var tracker as Tracker;
@@ -85,8 +81,6 @@ class Spike {
     var status as String = "";
     // Record raw accelerometer and gyroscope data in the activity file.
     var rawLogging as Boolean = true;
-    // Index in round.throws of the throw whose type is being asked, or -1.
-    var pending as Number = -1;
 
     private var _session as ActivityRecording.Session?;
     private var _lapThrows as FitContributor.Field?;
@@ -102,10 +96,6 @@ class Spike {
     // Throws on the current hole already counted in an earlier lap. Nonzero
     // only after a hole is reopened, since its LAP has already closed a lap.
     private var _lapBase as Number = 0;
-    private var _confirmOpen as Boolean = false;
-    private var _confirmTimer as Timer.Timer?;
-    // Seconds left on the throw question, shown as a countdown.
-    var confirmLeft as Number = 0;
     // Epoch seconds when the round started; log times count from it.
     private var _startS as Number = 0;
     // First fix of the round; log positions are metres from it.
@@ -228,17 +218,19 @@ class Spike {
         }
         var fix = freshFix();
         var type = detector.typeOf(s);
-        var i = recordThrow(fix, s, type);
+        recordThrow(fix, s, type);
         System.println("T," + round.hole + "," + round.throwsThisHole() + "," + seconds()
             + "," + position(fix) + "," + s.peakMg + "," + s.gx + " " + s.gy + " " + s.gz
             + "," + s.peakDps + "," + s.axis + "," + s.durMs + "," + type);
-        ask(i);
+        if (status.equals("")) {
+            status = "Throw " + round.throwsThisHole() + " detected";
+        }
+        alert();
+        WatchUi.requestUpdate();
     }
 
-    // Stores a throw on the current hole. An earlier throw still waiting for
-    // an answer counts as a throw.
-    private function recordThrow(fix as Fix?, s as Swing?, type as Number) as Number {
-        closeConfirm();
+    // Stores a throw on the current hole.
+    private function recordThrow(fix as Fix?, s as Swing?, type as Number) as Void {
         var i = round.addThrow(fix == null ? null : fix.lat, fix == null ? null : fix.lon,
             fix == null ? 0 : fix.quality, Time.now().value(),
             s == null ? 0 : s.peakMg, s == null ? 0 : s.peakDps, s == null ? 0 : s.mphX10);
@@ -248,78 +240,6 @@ class Spike {
         setField(_recLon, fix == null ? NO_POSITION : semicircles(fix.lon));
         updateFields();
         status = fix == null ? "No GPS fix" : "";
-        return i;
-    }
-
-    // Strong alert and the yes/no question for throw i.
-    private function ask(i as Number) as Void {
-        pending = i;
-        alert();
-        WatchUi.pushView(new ConfirmView(round.throwsThisHole()), new ConfirmDelegate(), WatchUi.SLIDE_UP);
-        _confirmOpen = true;
-        confirmLeft = CONFIRM_S;
-        var timer = new Timer.Timer();
-        timer.start(method(:onConfirmTick), 1000, true);
-        _confirmTimer = timer;
-        WatchUi.requestUpdate();
-    }
-
-    // The answer from the question screen: START (yes) or LAP (no).
-    function answer(yes as Boolean) as Void {
-        if (_confirmOpen) {
-            WatchUi.popView(WatchUi.SLIDE_DOWN);
-            resolve(yes ? "Y" : null);
-        }
-    }
-
-    // Once a second while the question is open: counts down, and at zero
-    // takes it as a throw.
-    function onConfirmTick() as Void {
-        if (!_confirmOpen) {
-            return;
-        }
-        confirmLeft -= 1;
-        if (confirmLeft > 0) {
-            WatchUi.requestUpdate();
-            return;
-        }
-        WatchUi.popView(WatchUi.SLIDE_DOWN);
-        resolve("T");
-    }
-
-    // Closes an open question, counting its throw.
-    private function closeConfirm() as Void {
-        if (_confirmOpen) {
-            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
-            resolve("N");
-        }
-    }
-
-    // Settles the pending throw: kept, logged with how it was settled, or
-    // removed when how is null.
-    private function resolve(how as String?) as Void {
-        var timer = _confirmTimer;
-        if (timer != null) {
-            timer.stop();
-        }
-        _confirmTimer = null;
-        _confirmOpen = false;
-        var i = pending;
-        pending = -1;
-        if (i < 0 || i >= round.throws.size()) {
-            return;
-        }
-        var h = round.throws[i][0] as Number;
-        var line = "C," + h + "," + (round.throwsOn(h).indexOf(i) + 1) + ",";
-        if (how == null) {
-            round.removeThrow(i);
-            updateFields();
-            System.println(line + "X");
-            status = "Throw removed";
-        } else {
-            System.println(line + how);
-        }
-        WatchUi.requestUpdate();
     }
 
     function deleteLastThrow() as Void {
@@ -357,7 +277,6 @@ class Spike {
     // the basket where the wearer stands, so the last hole needs no LAP and the
     // activity has no empty lap at the end.
     function endRound(save as Boolean) as Void {
-        closeConfirm();
         detector.stop();
         var session = _session;
         if (session != null) {
@@ -542,20 +461,42 @@ class Spike {
         }
     }
 
-    // Three full-strength pulses and a beep where the watch can beep and
-    // its sounds are on, so a detected throw is hard to miss.
+    // As strong as the watch allows, since a buzz during play is easy to
+    // miss: four long full-strength pulses, the backlight, and three high
+    // beeps (or the loud system beep on watches without custom tones). The
+    // beeps need the watch's alert tones turned on.
     private function alert() as Void {
         if (Attention has :vibrate) {
             Attention.vibrate([
-                new Attention.VibeProfile(100, 300),
-                new Attention.VibeProfile(0, 150),
-                new Attention.VibeProfile(100, 300),
-                new Attention.VibeProfile(0, 150),
-                new Attention.VibeProfile(100, 300)
+                new Attention.VibeProfile(100, 500),
+                new Attention.VibeProfile(0, 200),
+                new Attention.VibeProfile(100, 500),
+                new Attention.VibeProfile(0, 200),
+                new Attention.VibeProfile(100, 500),
+                new Attention.VibeProfile(0, 200),
+                new Attention.VibeProfile(100, 500)
             ]);
         }
+        if (Attention has :backlight) {
+            try {
+                Attention.backlight(true);
+            } catch (e) {
+                // Some watches refuse the backlight while it is restricted.
+            }
+        }
         if (Attention has :playTone) {
-            Attention.playTone(Attention.TONE_LOUD_BEEP);
+            if (Attention has :ToneProfile) {
+                Attention.playTone({ :toneProfile => [
+                    new Attention.ToneProfile(3000, 200),
+                    new Attention.ToneProfile(0, 100),
+                    new Attention.ToneProfile(3000, 200),
+                    new Attention.ToneProfile(0, 100),
+                    new Attention.ToneProfile(3000, 200)
+                ] });
+            } else {
+                Attention.playTone(Attention.TONE_LOUD_BEEP);
+            }
         }
     }
+
 }
