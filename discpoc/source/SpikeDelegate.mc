@@ -5,8 +5,8 @@ import Toybox.WatchUi;
 // Buttons. START begins the round, and during it pauses the round and opens
 // the Resume / Save / Discard menu. BACK/LAP ends the hole at the basket (and
 // exits before the round). DOWN undoes the last throw or basket. UP does
-// nothing, except fake a throw in simulator builds. Swipes and taps do
-// nothing.
+// nothing, except in simulator builds, where it opens a menu to fake a
+// throw, fist bump or hip slap. Swipes and taps do nothing.
 //
 // A tap on the screen reaches the app as a select, the same as START, but
 // without a key press before it. A select only counts as START when the
@@ -74,7 +74,11 @@ class SpikeDelegate extends WatchUi.BehaviorDelegate {
     private function onUp() as Void {
         var spike = getSpike();
         if (spike.isRecording() && !spike.paused) {
-            spike.simulateThrow();
+            var menu = new WatchUi.Menu2({ :title => "Simulate" });
+            menu.addItem(new WatchUi.MenuItem("Throw", null, :throw, null));
+            menu.addItem(new WatchUi.MenuItem("Fist bump x3", "Missed throw", :mark, null));
+            menu.addItem(new WatchUi.MenuItem("Hip slap x3", "Basket", :basket, null));
+            WatchUi.pushView(menu, new SimulateMenuDelegate(), WatchUi.SLIDE_UP);
         }
     }
 
@@ -91,4 +95,19 @@ function showStopMenu() as Void {
     menu.addItem(new WatchUi.MenuItem("Save", null, :save, null));
     menu.addItem(new WatchUi.MenuItem("Discard", null, :discard, null));
     WatchUi.pushView(menu, new StopMenuDelegate(), WatchUi.SLIDE_UP);
+}
+
+// Simulator builds only: the UP menu that fakes wrist motion.
+(:debug)
+class SimulateMenuDelegate extends WatchUi.Menu2InputDelegate {
+
+    function initialize() {
+        Menu2InputDelegate.initialize();
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+        getSpike().simulate(item.getId() as Symbol);
+    }
+
 }

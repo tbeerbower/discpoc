@@ -463,16 +463,22 @@ class Spike {
         return Math.round(east).toNumber() + "," + Math.round(north).toNumber() + "," + fix.quality;
     }
 
-    // Simulator and debug builds only: a fake throw for trying the flow.
+    // Simulator and debug builds only: feeds a made-up motion through the
+    // detector, as if the wrist had made it, so the whole path runs: the
+    // gesture check, the 1.8 s hold and the buzz. kind is :throw, :mark or
+    // :basket.
     (:debug)
-    function simulateThrow() as Void {
-        var s = new Swing();
-        s.peakMg = 6200;
-        s.peakDps = 1450;
-        s.axis = "-z";
-        s.durMs = 620;
-        s.gz = -980;
-        onMotion(Motion.THROW, detector.nowMs(), s);
+    function simulate(kind as Symbol) as Void {
+        if (_session == null || paused) {
+            return;
+        }
+        if (kind == :throw) {
+            detector.simulateThrow();
+        } else if (kind == :mark) {
+            detector.simulateBumps(0, 8000, 1000);
+        } else {
+            detector.simulateBumps(-8000, 0, -8000);
+        }
     }
 
     private function logEvent(event as String) as Void {

@@ -419,6 +419,34 @@ class MotionDetector {
         }
     }
 
+    // Simulator and debug builds only. Made-up samples: 1 s still with the
+    // face down (so the type guess is backhand), a drive of 6 g for 650 ms
+    // turning at 1500 deg/s, then 2.5 s still so it is reported at once.
+    (:debug)
+    function simulateThrow() as Void {
+        simFeed(100, 0, 0, -1000, 0.0f);
+        simFeed(65, 6000, 0, -1000, -1500.0f);
+        simFeed(250, 0, 0, -1000, 0.0f);
+    }
+
+    // Three 40 ms hits 300 ms apart with the given vector (mg), then 2.5 s
+    // still: (0, 8000, 1000) is a fist bump, (-8000, 0, -8000) a hip slap.
+    (:debug)
+    function simulateBumps(x as Number, y as Number, z as Number) as Void {
+        for (var i = 0; i < 3; i++) {
+            simFeed(4, x, y, z, 0.0f);
+            simFeed(26, 0, 0, -1000, 0.0f);
+        }
+        simFeed(250, 0, 0, -1000, 0.0f);
+    }
+
+    (:debug)
+    private function simFeed(count as Number, x as Number, y as Number, z as Number, rz as Float) as Void {
+        for (var i = 0; i < count; i++) {
+            sample(10, x, y, z, 0.0f, 0.0f, rz);
+        }
+    }
+
     // The throw type guessed from a detected throw.
     function typeOf(s as Swing) as Number {
         if (gyro && s.peakDps < PUTT_DPS) {
