@@ -1,6 +1,5 @@
 import Toybox.Activity;
 import Toybox.ActivityRecording;
-import Toybox.Application;
 import Toybox.Attention;
 import Toybox.FitContributor;
 import Toybox.Lang;
@@ -14,28 +13,30 @@ import Toybox.WatchUi;
 // Ties the round, the GPS, the throw detector and the activity recording
 // together, and writes the log lines the field test needs.
 //
-// The watch detects each throw from a spike in wrist motion, records it
-// where it was thrown from with a type guessed from the wrist angle, and
-// alerts as strongly as it can. There is no question: a false throw is
-// removed with Delete last throw. START adds a throw the watch missed, and LAP, pressed at the basket, marks the basket, ends the
-// hole and closes its lap. End and save ends the last hole the same way
-// without opening a new lap.
+// START starts the round; during it, START pauses it and the delegate offers
+// Resume, Save and Discard, as in the watch's own activities. The watch
+// detects each throw from wrist motion, records it where it was thrown from
+// with a type guessed from the wrist angle, and alerts as strongly as it
+// can. Three fist-into-palm bumps add a throw the watch missed (or confirm
+// one it caught in the last CONFIRM_MS). LAP or three hip slaps at the
+// basket mark it, end the hole and close its lap. DOWN undoes the last
+// throw or basket. Save ends the last hole the same way without opening a
+// new lap.
 //
 // The watch caps the log file at about 5 KB and keeps one older .BAK of the
 // same size, so a round must stay well under 5 KB to survive whole. Lines are
 // kept short: times are seconds since STARTED, and positions are metres east
 // and north of the first fix of the round, which O gives once.
-//   E,<event: LAUNCH STARTED SAVED DISCARDED>,<epoch>,<hole>,<total throws>,<battery %>,<free bytes>,<raw sensor log 1/0>,<samples/s>
+//   E,<event: LAUNCH STARTED PAUSED RESUMED SAVED DISCARDED>,<epoch>,<hole>,<total throws>,<battery %>,<free bytes>,<raw sensor log 1/0>,<samples/s>
 //   O,<lat>,<lon>
 //   T,<hole>,<throw>,<s>,<east m>,<north m>,<gps quality>,<peak mg>,<gx gy gz>,<peak deg/s>,<axis>,<ms over 2 g>,<type>
 //   A,<hole>,<throw>,<s>,<east m>,<north m>,<gps quality>
-//   N,<s>,<peak mg>,<peak deg/s>,<ms over 2 g>
+//   G,<s>,<gesture: M mark that added a throw, C mark that confirmed one, B basket>
 //   H,<hole ended>,<throws on it>,<total throws>,<east m>,<north m>,<gps quality>,<battery %>,<putts>
 //   R,<hole reopened>
 //   D,<hole>,<throw deleted>
 // T is a detected throw, with its type 1 backhand, 2 forehand or 4 other, and
-// A a backhand added with START, which needs no C. N is a spike of at least
-// N_MIN_MG (or N_MIN_DPS) that was not taken as a throw. In T, g is the
+// A a backhand added with the fist gesture. In T, g is the
 // gravity vector just before the spike in milli-g in the watch's axes; axis
 // is the axis the wrist turned around fastest, with its sign. H marks the
 // basket. An empty position means there was no GPS fix.
@@ -43,7 +44,7 @@ import Toybox.WatchUi;
 // The activity file carries the round too, so it can be read without the log:
 //   record (every second): hole, hole_throws (throws on that hole so far) and
 //     throw_type (type of the hole's latest throw: 1 backhand, 2 forehand,
-//     4 other, plus 16 when added with START), throw_lat and throw_lon
+//     4 other, plus 16 when added by gesture), throw_lat and throw_lon
 //     (where the hole's latest throw was made, in semicircles like the
 //     record's own position; invalid without a fix). A throw is where
 //     hole_throws goes up; where it goes down, the hole's latest throws were
@@ -65,22 +66,24 @@ class Spike {
     const REC_LON_FIELD_ID = 9;
     // The FIT invalid value for a signed 32-bit field.
     const NO_POSITION = 0x7FFFFFFF;
-    // Added to throw_type for a throw added with START.
+    // Added to throw_type for a throw added by gesture.
     const ADDED_FLAG = 16;
     // A fix older than this is not used as a position.
     const FIX_MAX_AGE_S = 5;
-    const RAW_KEY = "raw";
-    // Seconds to answer the throw question before it counts as a throw.
-    // Smaller spikes are not logged: walking reaches them all the time.
-    const N_MIN_MG = 3000;
-    const N_MIN_DPS = 700;
+    // A fist gesture this soon after a detected throw started confirms that
+    // throw instead of adding one.
+    const CONFIRM_MS = 5000;
 
     var round as Round;
     var tracker as Tracker;
-    var detector as ThrowDetector;
+    var detector as MotionDetector;
+    // A short note for the screen between rounds, e.g. "Saved: 18 holes".
     var status as String = "";
-    // Record raw accelerometer and gyroscope data in the activity file.
-    var rawLogging as Boolean = true;
+    // Raw accelerometer and gyroscope data always go into the activity file,
+    // so the web app can check the round again after upload.
+    const rawLogging = true;
+    // Recording paused with START, waiting for Resume, Save or Discard.
+    var paused as Boolean = false;
 
     private var _session as ActivityRecording.Session?;
     private var _lapThrows as FitContributor.Field?;
@@ -101,15 +104,13 @@ class Spike {
     // First fix of the round; log positions are metres from it.
     private var _originLat as Double?;
     private var _originLon as Double?;
+    // When the latest detected throw started, on the detector's clock.
+    private var _lastThrowAt as Number = -1000000;
 
     function initialize() {
         round = new Round();
         tracker = new Tracker(method(:onFix));
-        detector = new ThrowDetector(method(:onSwing));
-        var raw = Storage.getValue(RAW_KEY);
-        if (raw instanceof Boolean) {
-            rawLogging = raw;
-        }
+        detector = new MotionDetector(method(:onMotion));
         logEvent("LAUNCH");
     }
 
@@ -121,41 +122,52 @@ class Spike {
         WatchUi.requestUpdate();
     }
 
-    // What START does right now, for its label on the bezel.
-    function startLabel() as String {
-        return _session == null ? "START" : "ADD THROW";
-    }
-
-    // What BACK/LAP does right now. Null when it does nothing.
-    function lapLabel() as String? {
-        if (_session == null) {
-            return "EXIT";
-        }
-        return round.throwsThisHole() == 0 ? null : "END HOLE";
-    }
-
-    function toggleRawLogging() as Void {
-        rawLogging = !rawLogging;
-        Storage.setValue(RAW_KEY, rawLogging);
-    }
-
-    // START: begins the round, or adds a throw the watch missed.
-    function onStartPressed() as Void {
+    // START: begins the round, or pauses it. Returns true when it paused, so
+    // the caller shows the Resume / Save / Discard menu.
+    function onStartPressed() as Boolean {
         if (_session == null) {
             beginSession();
+            return false;
+        }
+        if (!paused) {
+            pause();
+        }
+        return true;
+    }
+
+    function pause() as Void {
+        var session = _session;
+        if (session == null || paused) {
             return;
         }
-        // A throw the wearer adds is certain, so there is no question. Its
-        // style is unknown; most missed throws are putts, usually backhand.
-        var fix = freshFix();
-        recordThrow(fix, null, Round.TYPE_BACKHAND);
-        var n = round.throwsThisHole();
-        System.println("A," + round.hole + "," + n + "," + seconds() + "," + position(fix));
-        if (status.equals("")) {
-            status = "Throw " + n + " added";
-        }
+        detector.stop();
+        session.stop();
+        paused = true;
+        logEvent("PAUSED");
         buzz(300);
         WatchUi.requestUpdate();
+    }
+
+    function resume() as Void {
+        var session = _session;
+        if (session == null || !paused) {
+            return;
+        }
+        session.start();
+        detector.throwsOnHole = round.throwsThisHole();
+        detector.start();
+        paused = false;
+        logEvent("RESUMED");
+        buzz(200);
+        WatchUi.requestUpdate();
+    }
+
+    // Adds a throw the watch missed, where the wearer stands. Its style is
+    // unknown; most missed throws are putts, usually backhand.
+    private function addThrow() as Void {
+        var fix = freshFix();
+        recordThrow(fix, null, Round.TYPE_BACKHAND);
+        System.println("A," + round.hole + "," + round.throwsThisHole() + "," + seconds() + "," + position(fix));
     }
 
     // BACK/LAP, pressed at the basket: marks it and ends the hole. Returns
@@ -164,15 +176,21 @@ class Spike {
         if (_session == null) {
             return false;
         }
-        var ended = round.hole;
-        var throws = round.throwsThisHole();
-        if (throws == 0) {
-            status = "No throws yet";
-            buzz(400);
-            WatchUi.requestUpdate();
-            return true;
+        endHole();
+        return true;
+    }
+
+    // At the basket, from LAP or the hip-slap gesture: marks it, ends the hole
+    // and closes its lap. Nothing happens on a hole without throws.
+    private function endHole() as Void {
+        if (paused) {
+            return;
         }
-        var fix = markBasket();
+        if (round.throwsThisHole() == 0) {
+            buzz(400);
+            return;
+        }
+        markBasket();
         var session = _session;
         if (session != null) {
             session.addLap();
@@ -180,12 +198,8 @@ class Spike {
         _lapBase = 0;
         setField(_lapPutts, 0);
         updateFields();
-        status = fix == null ? "No GPS: basket not marked"
-            : "Hole " + ended + ": " + throws + (throws == 1 ? " throw" : " throws")
-                + ", " + round.puttsOnHole(ended) + " putt" + (round.puttsOnHole(ended) == 1 ? "" : "s");
         buzz(500);
         WatchUi.requestUpdate();
-        return true;
     }
 
     // Ends the current hole with the basket where the wearer stands, sets the
@@ -205,26 +219,46 @@ class Spike {
         return fix;
     }
 
-    // A spike of wrist motion from the detector.
-    function onSwing(s as Swing) as Void {
-        if (_session == null) {
+    // A throw or gesture from the detector.
+    function onMotion(kind as Motion.Kind, atMs as Number, s as Swing?) as Void {
+        if (_session == null || paused) {
             return;
         }
-        if (!s.isThrow) {
-            if (s.peakMg >= N_MIN_MG || s.peakDps >= N_MIN_DPS) {
-                System.println("N," + seconds() + "," + s.peakMg + "," + s.peakDps + "," + s.durMs);
+        if (kind == Motion.BASKET) {
+            System.println("G," + seconds() + ",B");
+            endHole();
+            return;
+        }
+        if (kind == Motion.MARK) {
+            if (atMs - _lastThrowAt <= CONFIRM_MS) {
+                // The watch already caught this throw.
+                System.println("G," + seconds() + ",C");
+                buzz(200);
+                return;
             }
+            System.println("G," + seconds() + ",M");
+            addThrow();
+            // Two short pulses: added.
+            if (Attention has :vibrate) {
+                Attention.vibrate([
+                    new Attention.VibeProfile(100, 250),
+                    new Attention.VibeProfile(0, 150),
+                    new Attention.VibeProfile(100, 250)
+                ]);
+            }
+            WatchUi.requestUpdate();
             return;
         }
+        if (s == null) {
+            return;
+        }
+        _lastThrowAt = atMs;
         var fix = freshFix();
         var type = detector.typeOf(s);
         recordThrow(fix, s, type);
         System.println("T," + round.hole + "," + round.throwsThisHole() + "," + seconds()
             + "," + position(fix) + "," + s.peakMg + "," + s.gx + " " + s.gy + " " + s.gz
             + "," + s.peakDps + "," + s.axis + "," + s.durMs + "," + type);
-        if (status.equals("")) {
-            status = "Throw " + round.throwsThisHole() + " detected";
-        }
         alert();
         WatchUi.requestUpdate();
     }
@@ -233,44 +267,36 @@ class Spike {
     private function recordThrow(fix as Fix?, s as Swing?, type as Number) as Void {
         var i = round.addThrow(fix == null ? null : fix.lat, fix == null ? null : fix.lon,
             fix == null ? 0 : fix.quality, Time.now().value(),
-            s == null ? 0 : s.peakMg, s == null ? 0 : s.peakDps, s == null ? 0 : s.mphX10);
+            s == null ? 0 : s.peakMg, s == null ? 0 : s.peakDps, 0);
         round.setType(i, type);
         setField(_recType, type + (s == null ? ADDED_FLAG : 0));
         setField(_recLat, fix == null ? NO_POSITION : semicircles(fix.lat));
         setField(_recLon, fix == null ? NO_POSITION : semicircles(fix.lon));
         updateFields();
-        status = fix == null ? "No GPS fix" : "";
     }
 
-    function deleteLastThrow() as Void {
+    // DOWN: undoes the last action, a throw on this hole, or else the basket
+    // that ended the previous hole (which reopens it).
+    function undo() as Void {
+        if (_session == null || paused) {
+            return;
+        }
         var hole = round.hole;
         var n = round.throwsThisHole();
         if (round.removeLastThrow()) {
             System.println("D," + hole + "," + n);
-            status = "Throw " + n + " deleted";
             updateFields();
-        } else {
-            status = "No throw to delete";
-        }
-        WatchUi.requestUpdate();
-    }
-
-    // Reopens the hole just ended, while no throw is recorded on the next.
-    function reopenHole() as Void {
-        if (round.reopenHole()) {
+            buzz(200);
+        } else if (round.reopenHole()) {
             // Its LAP already closed a lap; this lap counts only new throws.
             _lapBase = round.throwsThisHole();
             System.println("R," + round.hole);
-            status = "Hole " + round.hole + " reopened";
             updateFields();
+            buzz(200);
         } else {
-            status = "Can't reopen";
+            buzz(400);
         }
         WatchUi.requestUpdate();
-    }
-
-    function canReopen() as Boolean {
-        return round.hole > 1 && round.throwsThisHole() == 0;
     }
 
     // Ends the round. With save, a hole that has throws is ended first, with
@@ -295,6 +321,7 @@ class Spike {
             }
         }
         _session = null;
+        paused = false;
         _lapBase = 0;
         _lapThrows = null;
         _totalThrows = null;
@@ -372,6 +399,8 @@ class Spike {
         detector.throwsOnHole = 0;
         detector.start();
         status = "";
+        paused = false;
+        _lastThrowAt = -1000000;
         logEvent("STARTED");
         buzz(200);
         WatchUi.requestUpdate();
@@ -438,14 +467,12 @@ class Spike {
     (:debug)
     function simulateThrow() as Void {
         var s = new Swing();
-        s.isThrow = true;
         s.peakMg = 6200;
         s.peakDps = 1450;
         s.axis = "-z";
-        s.durMs = 120;
-        s.mphX10 = 215;
-        s.gz = 980;
-        onSwing(s);
+        s.durMs = 620;
+        s.gz = -980;
+        onMotion(Motion.THROW, detector.nowMs(), s);
     }
 
     private function logEvent(event as String) as Void {

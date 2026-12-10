@@ -1,14 +1,23 @@
-"""Sample-by-sample model of the watch's MotionDetector (same rules and constants as
-MotionDetector.mc), run over FIT files to check it. Usage: stream.py round.fit ..."""
+#!/usr/bin/env python3
+"""Sample-by-sample model of the watch's MotionDetector (discpoc/source/MotionDetector.mc),
+with the same rules and constants (gyroscope watches only). Change both together.
+
+Runs the detector over the raw accelerometer and gyroscope data in activity files and
+lists the throws and gestures it would have reported. The hole each sample belongs to
+comes from the file's own `hole` record field, so the first-throw rule applies as on
+the watch.
+
+Usage: python3 tools/motion_model.py round.fit ...      (needs: pip install fitdecode)
+"""
 import sys
 HZ=100
 # constants (mirror MotionDetector.mc)
-THROW_G=2.0; THROW_MIN_MS=150; THROW_PEAK_G=3.5; THROW_SPIN_DPS=400; SPIN_WINDOW_MS=500
+THROW_G=2.0; THROW_MIN_MS=230; THROW_PEAK_G=3.5; THROW_SPIN_DPS=400; SPIN_WINDOW_MS=500
 IMPACT_G=3.0; IMPACT_PEAK_G=6.0; IMPACT_MAX_MS=120; TAP_GAP_MIN_MS=150; TAP_GAP_MAX_MS=600
-AXIS_G=4.0; GESTURE_GUARD_MS=1000; RELEASE_MS=1800; THROW_LOCK_MS=2500
+AXIS_G=4.0; GESTURE_GUARD_MS=1000; FIRST_THROW_MS=400; FIRST_WINDOW_MS=800; RELEASE_MS=1800; THROW_LOCK_MS=2500
 class Detector:
     def __init__(s,on):
-        s.on=on; s.n=0; s.mute_until=-1
+        s.on=on; s.n=0; s.throws_on_hole=0; s.acc=0; s.mute_until=-1
         s.hi_start=-1; s.lastSpin=-10**9
         s.cand=None  # dict(start,end,peak,spin,deadline)
         s.pending=[] # confirmed-shape throws waiting for gesture guard: start
@@ -31,25 +40,27 @@ class Detector:
             if w<=IMPACT_MAX_MS and s.imp_peak>=(IMPACT_PEAK_G*1000)**2: s.tap(t,s.imp_axes)
         # --- throw shape: >2 g for 150 ms, 3.5 g peak and 400 dps spin nearby ---
         if m2>=(THROW_G*1000)**2:
-            if s.hi_start<0: s.hi_start=t; s.runpk=0
+            if s.hi_start<0: s.hi_start=t; s.runpk=0; s.acc=0
+            s.acc+=1000//HZ
             if m2>s.runpk: s.runpk=m2
         else:
             if s.hi_start>=0 and t-s.hi_start>=THROW_MIN_MS and s.cand is None:
-                s.cand=dict(start=s.hi_start,deadline=t+SPIN_WINDOW_MS,peak=s.runpk,spin=s.lastSpin>=s.hi_start-SPIN_WINDOW_MS)
+                s.cand=dict(start=s.hi_start,deadline=max(t+SPIN_WINDOW_MS,s.hi_start+FIRST_WINDOW_MS),acc=s.acc,peak=s.runpk,spin=s.lastSpin>=s.hi_start-SPIN_WINDOW_MS)
             s.hi_start=-1
         c=s.cand
         if c is not None:
             if m2>c['peak']: c['peak']=m2
             if t-s.lastSpin==0: c['spin']=True
+            if t<c['start']+FIRST_WINDOW_MS and m2>=(THROW_G*1000)**2: c['acc']+=1000//HZ
             if t>=c['deadline']:
                 s.cand=None
                 near=s.lastGesture is not None and s.lastGesture[0]-GESTURE_GUARD_MS<=c['start']<=s.lastGesture[1]+GESTURE_GUARD_MS
-                if c['spin'] and c['peak']>=(THROW_PEAK_G*1000)**2 and not near: s.pending.append(c['start'])
+                if c['spin'] and c['peak']>=(THROW_PEAK_G*1000)**2 and not near and (s.throws_on_hole>0 or c['acc']>=FIRST_THROW_MS): s.pending.append(c['start'])
         # --- release throws once the gesture guard has passed ---
         while s.pending and t>=s.pending[0]+RELEASE_MS:
             st=s.pending.pop(0)
             if st-s.lastThrow>=THROW_LOCK_MS:
-                s.lastThrow=st; s.on('throw',st)
+                s.lastThrow=st; s.throws_on_hole+=1; s.on('throw',st)
     def tap(s,t,axes):
         s.taps=[x for x in s.taps if t-x[0]<=TAP_GAP_MAX_MS*2]
         if s.taps and t-s.taps[-1][0]<TAP_GAP_MIN_MS: return
@@ -66,26 +77,31 @@ class Detector:
                 if kind: s.on(kind,a[0])
 
 
-
-# ---- run over FIT files (needs: pip install fitdecode numpy) ----
-def main(paths):
+def run(path):
     import datetime as dt, fitdecode
-    for p in paths:
-        S=[];G=[]
-        with fitdecode.FitReader(p) as fr:
-            for f in fr:
-                if not isinstance(f, fitdecode.FitDataMessage) or f.name not in ('accelerometer_data','gyroscope_data'): continue
-                d={fd.name:fd.value for fd in f.fields}
+    A=[];G=[];holes=[]
+    with fitdecode.FitReader(path) as fr:
+        for f in fr:
+            if not isinstance(f, fitdecode.FitDataMessage): continue
+            d={fd.name:fd.value for fd in f.fields}
+            if f.name in ('accelerometer_data','gyroscope_data'):
                 t0=d['timestamp'].timestamp()+d.get('timestamp_ms',0)/1000
                 k='calibrated_accel_' if f.name[0]=='a' else 'calibrated_gyro_'
                 rows=[(t0+o/1000,d[k+'x'][i],d[k+'y'][i],d[k+'z'][i]) for i,o in enumerate(d['sample_time_offset'])]
-                (S if f.name[0]=='a' else G).extend(rows)
-        ev=[]; base=S[0][0]
-        det=Detector(lambda kind,ms: ev.append((kind,base+ms/1000)))
-        for i,(t,x,y,z) in enumerate(S):
-            g=G[i][1:] if i<len(G) else (0,0,0)
-            det.feed(int((t-base)*1000),round(x),round(y),round(z),*g)
-        hm=lambda x: dt.datetime.fromtimestamp(x,dt.timezone.utc).strftime('%H:%M:%S')
-        print(p, {k:sum(1 for e in ev if e[0]==k) for k in ('throw','mark','basket')})
-        for k,x in ev: print(' ',hm(x),k)
-if __name__=='__main__': main(sys.argv[1:])
+                (A if f.name[0]=='a' else G).extend(rows)
+            elif f.name=='record' and d.get('hole') is not None:
+                if not holes or holes[-1][1]!=d['hole']: holes.append((d['timestamp'].timestamp(),d['hole']))
+    ev=[]; base=A[0][0]
+    det=Detector(lambda kind,ms: ev.append((kind,base+ms/1000)))
+    h=0
+    for i,(t,x,y,z) in enumerate(A):
+        while h<len(holes) and t>=holes[h][0]:
+            det.throws_on_hole=0; h+=1
+        g=G[i][1:] if i<len(G) else (0,0,0)
+        det.feed(int((t-base)*1000),round(x),round(y),round(z),*g)
+    hm=lambda x: dt.datetime.fromtimestamp(x,dt.timezone.utc).strftime('%H:%M:%S')
+    print(path, {k:sum(1 for e in ev if e[0]==k) for k in ('throw','mark','basket')})
+    for k,x in ev: print(' ',hm(x),'UTC',k)
+
+if __name__=='__main__':
+    for p in sys.argv[1:]: run(p)

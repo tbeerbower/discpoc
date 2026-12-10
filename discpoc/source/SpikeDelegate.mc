@@ -2,31 +2,33 @@ import Toybox.Lang;
 import Toybox.System;
 import Toybox.WatchUi;
 
-// Buttons for both pages. START begins the round, then adds a throw the
-// watch missed; BACK/LAP ends the hole at the basket (and exits before the
-// round). DOWN, a swipe or a tap changes page, and UP (short or long press)
-// opens the menu.
+// Buttons. START begins the round, and during it pauses the round and opens
+// the Resume / Save / Discard menu. BACK/LAP ends the hole at the basket (and
+// exits before the round). DOWN undoes the last throw or basket. UP does
+// nothing, except fake a throw in simulator builds. Swipes and taps do
+// nothing.
 //
 // A tap on the screen reaches the app as a select, the same as START, but
 // without a key press before it. A select only counts as START when the
-// START key was pressed just before, so touching the screen never adds a
-// throw.
+// START key was pressed just before, so touching the screen does nothing.
 var startPressedAt as Number = -100000;
 const START_SELECT_MS = 500;
 
 class SpikeDelegate extends WatchUi.BehaviorDelegate {
 
-    private var _page as Page;
-
-    function initialize(page as Page) {
+    function initialize() {
         BehaviorDelegate.initialize();
-        _page = page;
     }
 
     function onKey(evt as WatchUi.KeyEvent) as Boolean {
-        // Handled as a key so that a swipe down does not open the menu.
-        if (evt.getKey() == WatchUi.KEY_UP) {
-            return onMenu();
+        var key = evt.getKey();
+        if (key == WatchUi.KEY_DOWN) {
+            getSpike().undo();
+            return true;
+        }
+        if (key == WatchUi.KEY_UP) {
+            onUp();
+            return true;
         }
         return false;
     }
@@ -41,11 +43,13 @@ class SpikeDelegate extends WatchUi.BehaviorDelegate {
 
     function onSelect() as Boolean {
         if (System.getTimer() - startPressedAt > START_SELECT_MS) {
-            // A tap: change page, as DOWN does.
-            return onNextPage();
+            // A tap.
+            return true;
         }
         startPressedAt = -100000;
-        getSpike().onStartPressed();
+        if (getSpike().onStartPressed()) {
+            showStopMenu();
+        }
         return true;
     }
 
@@ -53,48 +57,38 @@ class SpikeDelegate extends WatchUi.BehaviorDelegate {
         return getSpike().onBackPressed();
     }
 
+    // Swipes and the menu gesture: nothing.
     function onNextPage() as Boolean {
-        showPage(((_page + 1) % PAGE_COUNT) as Page, WatchUi.SLIDE_UP);
         return true;
     }
 
     function onPreviousPage() as Boolean {
-        showPage(((_page + PAGE_COUNT - 1) % PAGE_COUNT) as Page, WatchUi.SLIDE_DOWN);
         return true;
     }
 
     function onMenu() as Boolean {
-        var spike = getSpike();
-        var menu = new WatchUi.Menu2({ :title => "Disc Golf" });
-        if (spike.isRecording()) {
-            if (spike.round.throwsThisHole() > 0) {
-                menu.addItem(new WatchUi.MenuItem("Delete last throw", null, :delete, null));
-            }
-            if (spike.canReopen()) {
-                menu.addItem(new WatchUi.MenuItem("Reopen hole " + (spike.round.hole - 1), null, :reopen, null));
-            }
-            menu.addItem(new WatchUi.MenuItem("End and save", null, :save, null));
-            menu.addItem(new WatchUi.MenuItem("Discard round", null, :discard, null));
-            addDebugItems(menu);
-        } else {
-            menu.addItem(new WatchUi.ToggleMenuItem("Raw sensor log", "Into the activity file", :raw,
-                spike.rawLogging, null));
-        }
-        WatchUi.pushView(menu, new SpikeMenuDelegate(), WatchUi.SLIDE_UP);
         return true;
     }
 
     (:debug)
-    private function addDebugItems(menu as WatchUi.Menu2) as Void {
-        menu.addItem(new WatchUi.MenuItem("Simulate throw", "Debug build only", :simulate, null));
+    private function onUp() as Void {
+        var spike = getSpike();
+        if (spike.isRecording() && !spike.paused) {
+            spike.simulateThrow();
+        }
     }
 
     (:release)
-    private function addDebugItems(menu as WatchUi.Menu2) as Void {
+    private function onUp() as Void {
     }
 
-    private function showPage(page as Page, transition as WatchUi.SlideType) as Void {
-        WatchUi.switchToView(new SpikeView(page), new SpikeDelegate(page), transition);
-    }
+}
 
+// The menu START opens during a round, as in the watch's own activities.
+function showStopMenu() as Void {
+    var menu = new WatchUi.Menu2({ :title => "Paused" });
+    menu.addItem(new WatchUi.MenuItem("Resume", null, :resume, null));
+    menu.addItem(new WatchUi.MenuItem("Save", null, :save, null));
+    menu.addItem(new WatchUi.MenuItem("Discard", null, :discard, null));
+    WatchUi.pushView(menu, new StopMenuDelegate(), WatchUi.SLIDE_UP);
 }

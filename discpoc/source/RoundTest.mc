@@ -126,115 +126,149 @@ function testTypes(logger as Logger) as Boolean {
 }
 
 // Collects what the detector reports.
-class SwingSink {
-    var swings as Array<Swing> = [] as Array<Swing>;
+class MotionSink {
+    var kinds as Array<Number> = [] as Array<Number>;
+    var swings as Array<Swing?> = [] as Array<Swing?>;
 
     function initialize() {
     }
 
-    function onSwing(s as Swing) as Void {
-        swings.add(s);
+    function onMotion(kind as Motion.Kind, atMs as Number, swing as Swing?) as Void {
+        kinds.add(kind as Number);
+        swings.add(swing);
     }
 }
 
-// Feeds `count` samples 10 ms apart from time t and returns the next time.
-function feed(d as ThrowDetector, t as Number, count as Number, x as Number, y as Number, z as Number,
-        rz as Float) as Number {
+// Feeds `count` samples 10 ms apart.
+function feed(d as MotionDetector, count as Number, x as Number, y as Number, z as Number,
+        rz as Float) as Void {
     for (var i = 0; i < count; i++) {
-        d.sample(t, x, y, z, 0.0f, 0.0f, rz);
-        t += 10;
+        d.sample(10, x, y, z, 0.0f, 0.0f, rz);
     }
-    return t;
+}
+
+// Face up and still for ms.
+function calm(d as MotionDetector, ms as Number) as Void {
+    feed(d, ms / 10, 0, 0, 1000, 0.0f);
+}
+
+// Three 40 ms hits 300 ms apart, each with the given vector.
+function bumps(d as MotionDetector, x as Number, y as Number, z as Number) as Void {
+    for (var i = 0; i < 3; i++) {
+        feed(d, 4, x, y, z, 0.0f);
+        calm(d, 260);
+    }
 }
 
 (:test)
-function testDetector(logger as Logger) as Boolean {
-    var sink = new SwingSink();
-    var d = new ThrowDetector(sink.method(:onSwing));
-    // Calm, face up.
-    var t = feed(d, 0, 200, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 0);
-    // A drive: 6 g along x for 500 ms, turning fast around -z.
-    t = feed(d, t, 50, 6000, 0, 1000, -1500.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 1);
-    var s = sink.swings[0];
-    logger.debug("peak " + s.peakMg + " mg, " + s.peakDps + " deg/s " + s.axis + ", g " + s.gx + " " + s.gy + " " + s.gz
-        + ", " + s.durMs + " ms, " + s.mphX10);
-    Test.assert(s.isThrow);
+function testThrows(logger as Logger) as Boolean {
+    var sink = new MotionSink();
+    var d = new MotionDetector(sink.method(:onMotion));
+    d.gyro = true;
+    calm(d, 2000);
+    Test.assertEqual(sink.kinds.size(), 0);
+    // A drive: 6 g along x for 500 ms, turning fast around -z. Reported
+    // once it is 1.8 s old.
+    feed(d, 50, 6000, 0, 1000, -1500.0f);
+    calm(d, 1000);
+    Test.assertEqual(sink.kinds.size(), 0);
+    calm(d, 1000);
+    Test.assertEqual(sink.kinds.size(), 1);
+    Test.assertEqual(sink.kinds[0], Motion.THROW as Number);
+    var s = sink.swings[0] as Swing;
+    logger.debug("peak " + s.peakMg + " mg, " + s.peakDps + " deg/s " + s.axis + ", g " + s.gx + " " + s.gy + " "
+        + s.gz + ", " + s.durMs + " ms");
     Test.assert(s.peakMg >= 6000);
     Test.assertEqual(s.peakDps, 1500);
     Test.assertEqual(s.axis, "-z");
     Test.assert(s.gz > 900 && s.gx.abs() < 50);
     Test.assertEqual(s.durMs, 500);
     d.throwsOnHole = 1;
-    // A follow-through two seconds later is ignored.
-    t = feed(d, t, 5, 6000, 0, 1000, 0.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 1);
-    // Later, a smaller spike is reported as a near miss, not a throw.
-    t = feed(d, t + 5000, 5, 2500, 0, 1000, 0.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 2);
-    Test.assert(!sink.swings[1].isThrow);
-    // A jolt over 3 g with little rotation is not a throw.
-    t = feed(d, t + 6000, 5, 4000, 0, 1000, 100.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 3);
-    Test.assert(!sink.swings[2].isThrow);
-    // A putt: 3.5 g for 300 ms, turning at 400 deg/s.
-    t = feed(d, t + 6000, 30, 3500, 0, 1000, 400.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 4);
-    Test.assert(sink.swings[3].isThrow);
-    // A 100 ms flick, however hard and fast, is not.
-    t = feed(d, t + 6000, 10, 9000, 0, 1000, 1500.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 5);
-    Test.assert(!sink.swings[4].isThrow);
-    // As a hole's first throw, a 300 ms swing is a practice swing, not a
-    // throw, though it would be one later on the hole.
+    // A 100 ms flick, however hard and fast, is not a throw.
+    feed(d, 10, 9000, 0, 1000, 1500.0f);
+    calm(d, 3000);
+    // Nor is a 4 g jolt for 300 ms with little rotation.
+    feed(d, 30, 4000, 0, 1000, 100.0f);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 1);
+    // A putt: 3.6 g for 300 ms, turning at 450 deg/s.
+    feed(d, 30, 3600, 0, 1000, 450.0f);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 2);
+    // A 200 ms putt is too soft to be sure of: left to the fist gesture.
+    feed(d, 20, 3600, 0, 1000, 450.0f);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 2);
+    // As a hole's first throw, a 300 ms swing is a practice swing.
     d.throwsOnHole = 0;
-    t = feed(d, t + 6000, 30, 6000, 0, 1000, 1500.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 6);
-    Test.assert(!sink.swings[5].isThrow);
-    Test.assertEqual(ThrowDetector.dominantAxis(1.0f, -5.0f, 2.0f), "-y");
+    feed(d, 30, 6000, 0, 1000, 1500.0f);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 2);
+    Test.assertEqual(MotionDetector.dominantAxis(1.0f, -5.0f, 2.0f), "-y");
     return true;
 }
 
 (:test)
-function testDetectorNoGyro(logger as Logger) as Boolean {
-    var sink = new SwingSink();
-    var d = new ThrowDetector(sink.method(:onSwing));
+function testGestures(logger as Logger) as Boolean {
+    var sink = new MotionSink();
+    var d = new MotionDetector(sink.method(:onMotion));
+    d.gyro = true;
+    calm(d, 2000);
+    // Fist into palm: +Y at its limit.
+    bumps(d, 0, 8000, 1000);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 1);
+    Test.assertEqual(sink.kinds[0], Motion.MARK as Number);
+    // Hip slap: X and Z at their limits.
+    bumps(d, -8000, 0, -8000);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 2);
+    Test.assertEqual(sink.kinds[1], Motion.BASKET as Number);
+    // Two hits are not a gesture.
+    feed(d, 4, 0, 8000, 1000, 0.0f);
+    calm(d, 260);
+    feed(d, 4, 0, 8000, 1000, 0.0f);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 2);
+    // The swing into a hip slap looks like a throw but is dropped.
+    d.throwsOnHole = 1;
+    feed(d, 30, 6000, 0, 1000, 1500.0f);
+    calm(d, 500);
+    bumps(d, -8000, 0, -8000);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 3);
+    Test.assertEqual(sink.kinds[2], Motion.BASKET as Number);
+    return true;
+}
+
+(:test)
+function testNoGyro(logger as Logger) as Boolean {
+    var sink = new MotionSink();
+    var d = new MotionDetector(sink.method(:onMotion));
     d.gyro = false;
-    var t = feed(d, 0, 200, 0, 0, 1000, 0.0f);
-    // 5.5 g, like jogging, is not a throw without rotation to back it up.
-    t = feed(d, t, 5, 5500, 0, 1000, 0.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 1);
-    Test.assert(!sink.swings[0].isThrow);
+    calm(d, 2000);
+    // 5.5 g for 300 ms, like jogging, is not a hole's first throw.
+    feed(d, 30, 5500, 0, 1000, 0.0f);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 0);
     // 7.5 g, like a drive, is.
-    t = feed(d, t + 6000, 5, 7500, 0, 1000, 0.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 2);
-    Test.assert(sink.swings[1].isThrow);
+    feed(d, 50, 7500, 0, 1000, 0.0f);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 1);
     // Once the hole has a throw, a 5 g putt counts but 4 g does not.
     d.throwsOnHole = 1;
-    t = feed(d, t + 6000, 5, 4000, 0, 1000, 0.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 3);
-    Test.assert(!sink.swings[2].isThrow);
-    t = feed(d, t + 6000, 5, 5000, 0, 1000, 0.0f);
-    t = feed(d, t, 100, 0, 0, 1000, 0.0f);
-    Test.assertEqual(sink.swings.size(), 4);
-    Test.assert(sink.swings[3].isThrow);
+    feed(d, 30, 4000, 0, 1000, 0.0f);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 1);
+    feed(d, 30, 5000, 0, 1000, 0.0f);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 2);
     return true;
 }
 
 (:test)
 function testTypeGuess(logger as Logger) as Boolean {
-    var d = new ThrowDetector(new SwingSink().method(:onSwing));
+    var d = new MotionDetector(new MotionSink().method(:onMotion));
     d.gyro = true;
     var s = new Swing();
     s.peakDps = 1500;

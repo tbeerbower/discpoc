@@ -1,8 +1,9 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// The main menu, opened with UP.
-class SpikeMenuDelegate extends WatchUi.Menu2InputDelegate {
+// The Resume / Save / Discard menu shown while the round is paused. BACK
+// resumes, as in the watch's own activities.
+class StopMenuDelegate extends WatchUi.Menu2InputDelegate {
 
     function initialize() {
         Menu2InputDelegate.initialize();
@@ -10,50 +11,38 @@ class SpikeMenuDelegate extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
-        if (id == :delete) {
+        if (id == :save) {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
-            getSpike().deleteLastThrow();
-        } else if (id == :reopen) {
-            WatchUi.popView(WatchUi.SLIDE_DOWN);
-            getSpike().reopenHole();
-        } else if (id == :raw) {
-            getSpike().toggleRawLogging();
-        } else if (id == :save) {
-            WatchUi.switchToView(new WatchUi.Confirmation("Save round?"), new EndRoundDelegate(:save), WatchUi.SLIDE_IMMEDIATE);
+            getSpike().endRound(true);
         } else if (id == :discard) {
-            WatchUi.switchToView(new WatchUi.Confirmation("Discard round?"), new EndRoundDelegate(:discard), WatchUi.SLIDE_IMMEDIATE);
+            WatchUi.switchToView(new WatchUi.Confirmation("Discard round?"), new DiscardDelegate(),
+                WatchUi.SLIDE_IMMEDIATE);
         } else {
             WatchUi.popView(WatchUi.SLIDE_DOWN);
-            handleDebug(id);
+            getSpike().resume();
         }
     }
 
-    (:debug)
-    private function handleDebug(id as Object?) as Void {
-        if (id == :simulate) {
-            getSpike().simulateThrow();
-        }
-    }
-
-    (:release)
-    private function handleDebug(id as Object?) as Void {
+    function onBack() as Void {
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+        getSpike().resume();
     }
 
 }
 
-// Confirms :save or :discard and then carries it out.
-class EndRoundDelegate extends WatchUi.ConfirmationDelegate {
+// Discards the round on Yes. On No the round stays paused and the menu
+// comes back.
+class DiscardDelegate extends WatchUi.ConfirmationDelegate {
 
-    private var _action as Symbol;
-
-    function initialize(action as Symbol) {
+    function initialize() {
         ConfirmationDelegate.initialize();
-        _action = action;
     }
 
     function onResponse(response as WatchUi.Confirm) as Boolean {
         if (response == WatchUi.CONFIRM_YES) {
-            getSpike().endRound(_action == :save);
+            getSpike().endRound(false);
+        } else {
+            showStopMenu();
         }
         return true;
     }

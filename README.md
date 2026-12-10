@@ -42,10 +42,10 @@ discpoc/                 Connect IQ project
     Spike.mc             Ties round, GPS, throw detection and recording together; writes the log
     Round.mc             Round state and distance math (no display or sensor calls)
     Tracker.mc           GPS: latest fix
-    ThrowDetector.mc     Finds throws in accelerometer and gyroscope data
-    SpikeView.mc         The pages (data, throw list)
-    SpikeDelegate.mc     Button handling and page navigation
-    SpikeMenuDelegate.mc Menus and confirmations
+    MotionDetector.mc    Finds throws and the two gestures in accelerometer and gyroscope data
+    SpikeView.mc         The one screen: hole and throw
+    SpikeDelegate.mc     Button handling
+    SpikeMenuDelegate.mc The Resume / Save / Discard menu
     RoundTest.mc         Unit tests
 docs/                    User guide
 ```
