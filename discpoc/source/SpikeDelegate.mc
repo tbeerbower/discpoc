@@ -22,6 +22,7 @@ class SpikeDelegate extends WatchUi.BehaviorDelegate {
 
     function onKey(evt as WatchUi.KeyEvent) as Boolean {
         var key = evt.getKey();
+        logKey(key);
         if (key == WatchUi.KEY_DOWN) {
             getSpike().undo();
             return true;
@@ -57,22 +58,35 @@ class SpikeDelegate extends WatchUi.BehaviorDelegate {
         return getSpike().onBackPressed();
     }
 
-    // Swipes and the menu gesture: nothing.
+    // Swipes: nothing. Some watches send UP only as a previous-page or menu
+    // behaviour, so in simulator builds those open the Simulate menu too.
     function onNextPage() as Boolean {
         return true;
     }
 
     function onPreviousPage() as Boolean {
+        onUp();
         return true;
     }
 
     function onMenu() as Boolean {
+        onUp();
         return true;
+    }
+
+    (:debug)
+    private function logKey(key as Number) as Void {
+        System.println("KEY," + key);
+    }
+
+    (:release)
+    private function logKey(key as Number) as Void {
     }
 
     (:debug)
     private function onUp() as Void {
         var spike = getSpike();
+        System.println("UP,recording=" + spike.isRecording() + ",paused=" + spike.paused);
         if (spike.isRecording() && !spike.paused) {
             var menu = new WatchUi.Menu2({ :title => "Simulate" });
             menu.addItem(new WatchUi.MenuItem("Throw", null, :throw, null));
@@ -84,6 +98,7 @@ class SpikeDelegate extends WatchUi.BehaviorDelegate {
 
     (:release)
     private function onUp() as Void {
+        System.println("UP,release build: no Simulate menu");
     }
 
 }
