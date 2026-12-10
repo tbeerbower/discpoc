@@ -4,4 +4,9 @@
     <string id="throws_label">Throws</string>
     <string id="total_throws_label">Total Throws</string>
     <string id="throws_units">throws</string>
+    <string id="hole_label">Hole</string>
+    <string id="hole_units"></string>
+    <string id="putts_label">Putts</string>
+    <string id="total_putts_label">Total Putts</string>
+    <string id="putts_units">putts</string>
 </strings>

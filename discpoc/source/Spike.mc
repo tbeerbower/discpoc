@@ -1,41 +1,116 @@
 import Toybox.Activity;
 import Toybox.ActivityRecording;
+import Toybox.Application;
 import Toybox.Attention;
 import Toybox.FitContributor;
 import Toybox.Lang;
+import Toybox.Math;
+import Toybox.Position;
+import Toybox.SensorLogging;
 import Toybox.System;
+import Toybox.Time;
 import Toybox.WatchUi;
 
-// Ties the round, the GPS and the activity recording together and writes
-// the log lines the field protocol needs.
+// Ties the round, the GPS, the throw detector and the activity recording
+// together, and writes the log lines the field test needs.
+//
+// The watch detects each throw from a spike in wrist motion, records it
+// where it was thrown from with a type guessed from the wrist angle, and
+// alerts as strongly as it can. There is no question: a false throw is
+// removed with Delete last throw. START adds a throw the watch missed, and LAP, pressed at the basket, marks the basket, ends the
+// hole and closes its lap. End and save ends the last hole the same way
+// without opening a new lap.
+//
+// The watch caps the log file at about 5 KB and keeps one older .BAK of the
+// same size, so a round must stay well under 5 KB to survive whole. Lines are
+// kept short: times are seconds since STARTED, and positions are metres east
+// and north of the first fix of the round, which O gives once.
+//   E,<event: LAUNCH STARTED SAVED DISCARDED>,<epoch>,<hole>,<total throws>,<battery %>,<free bytes>,<raw sensor log 1/0>,<samples/s>
+//   O,<lat>,<lon>
+//   T,<hole>,<throw>,<s>,<east m>,<north m>,<gps quality>,<peak mg>,<gx gy gz>,<peak deg/s>,<axis>,<ms over 2 g>,<type>
+//   A,<hole>,<throw>,<s>,<east m>,<north m>,<gps quality>
+//   N,<s>,<peak mg>,<peak deg/s>,<ms over 2 g>
+//   H,<hole ended>,<throws on it>,<total throws>,<east m>,<north m>,<gps quality>,<battery %>,<putts>
+//   R,<hole reopened>
+//   D,<hole>,<throw deleted>
+// T is a detected throw, with its type 1 backhand, 2 forehand or 4 other, and
+// A a backhand added with START, which needs no C. N is a spike of at least
+// N_MIN_MG (or N_MIN_DPS) that was not taken as a throw. In T, g is the
+// gravity vector just before the spike in milli-g in the watch's axes; axis
+// is the axis the wrist turned around fastest, with its sign. H marks the
+// basket. An empty position means there was no GPS fix.
+//
+// The activity file carries the round too, so it can be read without the log:
+//   record (every second): hole, hole_throws (throws on that hole so far) and
+//     throw_type (type of the hole's latest throw: 1 backhand, 2 forehand,
+//     4 other, plus 16 when added with START), throw_lat and throw_lon
+//     (where the hole's latest throw was made, in semicircles like the
+//     record's own position; invalid without a fix). A throw is where
+//     hole_throws goes up; where it goes down, the hole's latest throws were
+//     removed. The watch may save a record only every few seconds (smart
+//     recording), so the throw's own position is kept rather than relying
+//     on the record's.
+//   lap (one per LAP): hole, throws and putts.
+//   session: total_throws and total_putts.
 class Spike {
     const LAP_THROWS_FIELD_ID = 0;
     const TOTAL_THROWS_FIELD_ID = 1;
+    const REC_HOLE_FIELD_ID = 2;
+    const REC_THROWS_FIELD_ID = 3;
+    const REC_TYPE_FIELD_ID = 4;
+    const LAP_HOLE_FIELD_ID = 5;
+    const LAP_PUTTS_FIELD_ID = 6;
+    const TOTAL_PUTTS_FIELD_ID = 7;
+    const REC_LAT_FIELD_ID = 8;
+    const REC_LON_FIELD_ID = 9;
+    // The FIT invalid value for a signed 32-bit field.
+    const NO_POSITION = 0x7FFFFFFF;
+    // Added to throw_type for a throw added with START.
+    const ADDED_FLAG = 16;
+    // A fix older than this is not used as a position.
+    const FIX_MAX_AGE_S = 5;
+    const RAW_KEY = "raw";
+    // Seconds to answer the throw question before it counts as a throw.
+    // Smaller spikes are not logged: walking reaches them all the time.
+    const N_MIN_MG = 3000;
+    const N_MIN_DPS = 700;
 
     var round as Round;
     var tracker as Tracker;
+    var detector as ThrowDetector;
     var status as String = "";
-    var resumed as Boolean = false;
-    // Distance of the last measured throw in feet, from the 5-fix average.
-    var lastFeet as Float?;
+    // Record raw accelerometer and gyroscope data in the activity file.
+    var rawLogging as Boolean = true;
 
     private var _session as ActivityRecording.Session?;
     private var _lapThrows as FitContributor.Field?;
     private var _totalThrows as FitContributor.Field?;
-    private var _basketPending as Boolean = false;
-    // Positions of the previous mark on this hole, by method.
-    private var _prevSingle as Fix?;
-    private var _prev3 as Fix?;
-    private var _prev5 as Fix?;
+    private var _recHole as FitContributor.Field?;
+    private var _recThrows as FitContributor.Field?;
+    private var _recType as FitContributor.Field?;
+    private var _recLat as FitContributor.Field?;
+    private var _recLon as FitContributor.Field?;
+    private var _lapHole as FitContributor.Field?;
+    private var _lapPutts as FitContributor.Field?;
+    private var _totalPutts as FitContributor.Field?;
+    // Throws on the current hole already counted in an earlier lap. Nonzero
+    // only after a hole is reopened, since its LAP has already closed a lap.
+    private var _lapBase as Number = 0;
+    // Epoch seconds when the round started; log times count from it.
+    private var _startS as Number = 0;
+    // First fix of the round; log positions are metres from it.
+    private var _originLat as Double?;
+    private var _originLon as Double?;
 
     function initialize() {
         round = new Round();
         tracker = new Tracker(method(:onFix));
-        resumed = round.load();
-        if (resumed) {
-            status = "Resume: START";
+        detector = new ThrowDetector(method(:onSwing));
+        var raw = Storage.getValue(RAW_KEY);
+        if (raw instanceof Boolean) {
+            rawLogging = raw;
         }
-        logStats("LAUNCH");
+        logEvent("LAUNCH");
     }
 
     function isRecording() as Boolean {
@@ -46,63 +121,171 @@ class Spike {
         WatchUi.requestUpdate();
     }
 
-    // START button: begins (or resumes) the round, then marks throws.
-    function onStartPressed() as Void {
-        if (tracker.isCapturing()) {
-            return;
+    // What START does right now, for its label on the bezel.
+    function startLabel() as String {
+        return _session == null ? "START" : "ADD THROW";
+    }
+
+    // What BACK/LAP does right now. Null when it does nothing.
+    function lapLabel() as String? {
+        if (_session == null) {
+            return "EXIT";
         }
+        return round.throwsThisHole() == 0 ? null : "END HOLE";
+    }
+
+    function toggleRawLogging() as Void {
+        rawLogging = !rawLogging;
+        Storage.setValue(RAW_KEY, rawLogging);
+    }
+
+    // START: begins the round, or adds a throw the watch missed.
+    function onStartPressed() as Void {
         if (_session == null) {
             beginSession();
             return;
         }
-        _basketPending = false;
-        requestMark();
+        // A throw the wearer adds is certain, so there is no question. Its
+        // style is unknown; most missed throws are putts, usually backhand.
+        var fix = freshFix();
+        recordThrow(fix, null, Round.TYPE_BACKHAND);
+        var n = round.throwsThisHole();
+        System.println("A," + round.hole + "," + n + "," + seconds() + "," + position(fix));
+        if (status.equals("")) {
+            status = "Throw " + n + " added";
+        }
+        buzz(300);
+        WatchUi.requestUpdate();
     }
 
-    // BACK/LAP button. Returns false to let the app exit.
+    // BACK/LAP, pressed at the basket: marks it and ends the hole. Returns
+    // false to let the app exit.
     function onBackPressed() as Boolean {
         if (_session == null) {
             return false;
         }
-        if (tracker.isCapturing()) {
-            return true;
-        }
-        if (round.throwsThisHole() == 0) {
+        var ended = round.hole;
+        var throws = round.throwsThisHole();
+        if (throws == 0) {
             status = "No throws yet";
             buzz(400);
             WatchUi.requestUpdate();
             return true;
         }
-        _basketPending = true;
-        requestMark();
+        var fix = markBasket();
+        var session = _session;
+        if (session != null) {
+            session.addLap();
+        }
+        _lapBase = 0;
+        setField(_lapPutts, 0);
+        updateFields();
+        status = fix == null ? "No GPS: basket not marked"
+            : "Hole " + ended + ": " + throws + (throws == 1 ? " throw" : " throws")
+                + ", " + round.puttsOnHole(ended) + " putt" + (round.puttsOnHole(ended) == 1 ? "" : "s");
+        buzz(500);
+        WatchUi.requestUpdate();
         return true;
     }
 
-    function undo() as Void {
-        if (round.undoThrow()) {
-            round.save();
-            _prevSingle = null;
-            _prev3 = null;
-            _prev5 = null;
-            lastFeet = null;
-            status = "Undone";
-            System.println("UNDO,hole=" + round.hole + ",next=" + round.throwNum);
+    // Ends the current hole with the basket where the wearer stands, sets the
+    // lap's throw count and logs H. The caller closes the lap. Returns the fix
+    // used, or null without one.
+    private function markBasket() as Fix? {
+        var ended = round.hole;
+        var throws = round.throwsThisHole();
+        var fix = freshFix();
+        updateFields();
+        round.endHole(fix == null ? null : fix.lat, fix == null ? null : fix.lon);
+        detector.throwsOnHole = 0;
+        setField(_lapPutts, round.puttsOnHole(ended));
+        setField(_totalPutts, round.totalPutts());
+        System.println("H," + ended + "," + throws + "," + round.totalThrows() + "," + position(fix)
+            + "," + System.getSystemStats().battery.format("%.0f") + "," + round.puttsOnHole(ended));
+        return fix;
+    }
+
+    // A spike of wrist motion from the detector.
+    function onSwing(s as Swing) as Void {
+        if (_session == null) {
+            return;
+        }
+        if (!s.isThrow) {
+            if (s.peakMg >= N_MIN_MG || s.peakDps >= N_MIN_DPS) {
+                System.println("N," + seconds() + "," + s.peakMg + "," + s.peakDps + "," + s.durMs);
+            }
+            return;
+        }
+        var fix = freshFix();
+        var type = detector.typeOf(s);
+        recordThrow(fix, s, type);
+        System.println("T," + round.hole + "," + round.throwsThisHole() + "," + seconds()
+            + "," + position(fix) + "," + s.peakMg + "," + s.gx + " " + s.gy + " " + s.gz
+            + "," + s.peakDps + "," + s.axis + "," + s.durMs + "," + type);
+        if (status.equals("")) {
+            status = "Throw " + round.throwsThisHole() + " detected";
+        }
+        alert();
+        WatchUi.requestUpdate();
+    }
+
+    // Stores a throw on the current hole.
+    private function recordThrow(fix as Fix?, s as Swing?, type as Number) as Void {
+        var i = round.addThrow(fix == null ? null : fix.lat, fix == null ? null : fix.lon,
+            fix == null ? 0 : fix.quality, Time.now().value(),
+            s == null ? 0 : s.peakMg, s == null ? 0 : s.peakDps, s == null ? 0 : s.mphX10);
+        round.setType(i, type);
+        setField(_recType, type + (s == null ? ADDED_FLAG : 0));
+        setField(_recLat, fix == null ? NO_POSITION : semicircles(fix.lat));
+        setField(_recLon, fix == null ? NO_POSITION : semicircles(fix.lon));
+        updateFields();
+        status = fix == null ? "No GPS fix" : "";
+    }
+
+    function deleteLastThrow() as Void {
+        var hole = round.hole;
+        var n = round.throwsThisHole();
+        if (round.removeLastThrow()) {
+            System.println("D," + hole + "," + n);
+            status = "Throw " + n + " deleted";
+            updateFields();
         } else {
-            status = "Nothing to undo";
+            status = "No throw to delete";
         }
         WatchUi.requestUpdate();
     }
 
+    // Reopens the hole just ended, while no throw is recorded on the next.
+    function reopenHole() as Void {
+        if (round.reopenHole()) {
+            // Its LAP already closed a lap; this lap counts only new throws.
+            _lapBase = round.throwsThisHole();
+            System.println("R," + round.hole);
+            status = "Hole " + round.hole + " reopened";
+            updateFields();
+        } else {
+            status = "Can't reopen";
+        }
+        WatchUi.requestUpdate();
+    }
+
+    function canReopen() as Boolean {
+        return round.hole > 1 && round.throwsThisHole() == 0;
+    }
+
+    // Ends the round. With save, a hole that has throws is ended first, with
+    // the basket where the wearer stands, so the last hole needs no LAP and the
+    // activity has no empty lap at the end.
     function endRound(save as Boolean) as Void {
+        detector.stop();
         var session = _session;
         if (session != null) {
-            var total = _totalThrows;
-            if (total != null) {
-                total.setData(round.totalThrows);
-            }
-            var lap = _lapThrows;
-            if (lap != null) {
-                lap.setData(round.throwsThisHole());
+            if (save && round.throwsThisHole() > 0) {
+                // The lap keeps the ended hole's values: no updateFields(),
+                // which would move them on to the next hole.
+                markBasket();
+            } else {
+                updateFields();
             }
             session.stop();
             if (save) {
@@ -112,134 +295,164 @@ class Spike {
             }
         }
         _session = null;
+        _lapBase = 0;
         _lapThrows = null;
         _totalThrows = null;
-        logStats(save ? "SAVED" : "DISCARDED");
+        _recHole = null;
+        _recThrows = null;
+        _recType = null;
+        _recLat = null;
+        _recLon = null;
+        _lapHole = null;
+        _lapPutts = null;
+        _totalPutts = null;
+        logEvent(save ? "SAVED" : "DISCARDED");
         status = (save ? "Saved: " : "Discarded: ") + round.holesCompleted() + " holes";
         round.active = false;
-        round.clearStored();
-        resumed = false;
-        lastFeet = null;
         buzz(600);
         WatchUi.requestUpdate();
     }
 
+    // Called when the app closes.
+    function shutdown() as Void {
+        detector.stop();
+        tracker.disable();
+    }
+
     private function beginSession() as Void {
-        if (!round.active) {
-            round.start();
-        }
+        round.start();
         var sport = Activity.SPORT_GENERIC;
         if (Activity has :SPORT_DISC_GOLF) {
             sport = Activity.SPORT_DISC_GOLF;
         }
-        var session = ActivityRecording.createSession({
+        var options = {
             :name => "Disc Golf",
             :sport => sport,
             :subSport => Activity.SUB_SPORT_GENERIC
-        });
+        };
+        if (rawLogging) {
+            var sensors = { :accelerometer => { :enabled => true } };
+            if (detector.gyro) {
+                sensors[:gyroscope] = { :enabled => true };
+            }
+            options[:sensorLogger] = new SensorLogging.SensorLogger(sensors);
+        }
+        var session = ActivityRecording.createSession(options);
         _lapThrows = session.createField("throws", LAP_THROWS_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
             { :mesgType => FitContributor.MESG_TYPE_LAP, :units => "throws" });
         _totalThrows = session.createField("total_throws", TOTAL_THROWS_FIELD_ID, FitContributor.DATA_TYPE_UINT16,
             { :mesgType => FitContributor.MESG_TYPE_SESSION, :units => "throws" });
+        _recHole = session.createField("hole", REC_HOLE_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD });
+        _recThrows = session.createField("hole_throws", REC_THROWS_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD, :units => "throws" });
+        _recType = session.createField("throw_type", REC_TYPE_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD });
+        _recLat = session.createField("throw_lat", REC_LAT_FIELD_ID, FitContributor.DATA_TYPE_SINT32,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD, :units => "semicircles" });
+        _recLon = session.createField("throw_lon", REC_LON_FIELD_ID, FitContributor.DATA_TYPE_SINT32,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD, :units => "semicircles" });
+        _lapHole = session.createField("hole", LAP_HOLE_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_LAP });
+        _lapPutts = session.createField("putts", LAP_PUTTS_FIELD_ID, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_LAP, :units => "putts" });
+        _totalPutts = session.createField("total_putts", TOTAL_PUTTS_FIELD_ID, FitContributor.DATA_TYPE_UINT16,
+            { :mesgType => FitContributor.MESG_TYPE_SESSION, :units => "putts" });
+        setField(_recType, 0);
+        setField(_recLat, NO_POSITION);
+        setField(_recLon, NO_POSITION);
+        setField(_lapPutts, 0);
+        setField(_totalPutts, 0);
+        updateFields();
         session.start();
         _session = session;
-        round.save();
+        _startS = Time.now().value();
+        _originLat = null;
+        _originLon = null;
+        detector.throwsOnHole = 0;
+        detector.start();
         status = "";
-        logStats(resumed ? "RESUMED" : "STARTED");
+        logEvent("STARTED");
         buzz(200);
         WatchUi.requestUpdate();
     }
 
-    private function requestMark() as Void {
-        if (tracker.last == null) {
-            status = "No GPS fix";
-            buzz(400);
-        } else {
-            status = "Hold still";
-            buzz(100);
-            tracker.capture(method(:onCaptured));
-        }
-        WatchUi.requestUpdate();
+    // Brings the throw counts in the activity file up to date.
+    private function updateFields() as Void {
+        var n = round.throwsThisHole();
+        detector.throwsOnHole = n;
+        setField(_lapThrows, n - _lapBase < 0 ? 0 : n - _lapBase);
+        setField(_totalThrows, round.totalThrows());
+        setField(_recHole, round.hole);
+        setField(_recThrows, n);
+        setField(_lapHole, round.hole);
     }
 
-    function onCaptured(single as Fix?, fixes as Array<Fix>) as Void {
-        if (fixes.size() == 0) {
-            status = "No GPS fix";
-            buzz(400);
-            WatchUi.requestUpdate();
-            return;
-        }
-        var avg3 = Fix.average(fixes, 3);
-        var avg5 = Fix.average(fixes, fixes.size());
-        var one = single != null ? single : fixes[0];
-
-        var d1 = feetBetween(_prevSingle, one);
-        var d3 = feetBetween(_prev3, avg3);
-        var d5 = feetBetween(_prev5, avg5);
-
-        var throwLabel = _basketPending ? 0 : round.throwNum;
-        System.println("MARK,hole=" + round.hole + ",throw=" + throwLabel + ",mode=" + tracker.modeLabel
-            + ",ts=" + avg5.ts + ",n=" + fixes.size()
-            + ",d1ft=" + fmtFeet(d1) + ",d3ft=" + fmtFeet(d3) + ",d5ft=" + fmtFeet(d5));
-        System.println("  SINGLE," + fmtFix(one));
-        for (var i = 0; i < fixes.size(); i++) {
-            System.println("  FIX," + fmtFix(fixes[i]));
-        }
-
-        if (_basketPending) {
-            var lap = _lapThrows;
-            if (lap != null) {
-                lap.setData(round.throwsThisHole());
-            }
-            round.completeHole(avg5.lat, avg5.lon, avg5.quality, avg5.ts);
-            var session = _session;
-            if (session != null) {
-                session.addLap();
-            }
-            _prevSingle = null;
-            _prev3 = null;
-            _prev5 = null;
-            logStats("HOLE_DONE");
-        } else {
-            round.addThrow(avg5.lat, avg5.lon, avg5.quality, avg5.ts);
-            _prevSingle = one;
-            _prev3 = avg3;
-            _prev5 = avg5;
-        }
-        var total = _totalThrows;
-        if (total != null) {
-            total.setData(round.totalThrows);
-        }
-        if (d5 != null) {
-            lastFeet = d5;
-        }
-        _basketPending = false;
-        round.save();
-        status = "";
-        buzz(250);
-        WatchUi.requestUpdate();
+    // Degrees to FIT semicircles (2^31 per 180 degrees).
+    private static function semicircles(deg as Double) as Number {
+        return (deg * 2147483648.0d / 180.0d).toNumber();
     }
 
-    private function feetBetween(a as Fix?, b as Fix) as Float? {
-        if (a == null) {
+    private static function setField(field as FitContributor.Field?, value as Number) as Void {
+        if (field != null) {
+            field.setData(value);
+        }
+    }
+
+    // The latest fix, if it is recent enough to use as a position.
+    private function freshFix() as Fix? {
+        var fix = tracker.last;
+        if (fix == null || fix.quality < Position.QUALITY_POOR
+                || Time.now().value() - fix.ts > FIX_MAX_AGE_S) {
             return null;
         }
-        return Round.metersToFeet(Round.distanceM(a.lat, a.lon, b.lat, b.lon));
+        return fix;
     }
 
-    private function fmtFeet(d as Float?) as String {
-        return d == null ? "" : d.format("%.1f");
+    // Seconds since the round started, for the log.
+    private function seconds() as Number {
+        return Time.now().value() - _startS;
     }
 
-    private function fmtFix(f as Fix) as String {
-        return f.lat.format("%.7f") + "," + f.lon.format("%.7f") + ",q=" + f.quality + ",ts=" + f.ts;
+    // "east,north,quality" for the log: whole metres from the round's first
+    // fix, which is logged once as O. ",,0" without a fix.
+    private function position(fix as Fix?) as String {
+        if (fix == null) {
+            return ",,0";
+        }
+        var lat0 = _originLat;
+        var lon0 = _originLon;
+        if (lat0 == null || lon0 == null) {
+            lat0 = fix.lat;
+            lon0 = fix.lon;
+            _originLat = lat0;
+            _originLon = lon0;
+            System.println("O," + lat0.format("%.7f") + "," + lon0.format("%.7f"));
+        }
+        var east = (fix.lon - lon0) * 111320.0d * Math.cos(Math.toRadians(lat0));
+        var north = (fix.lat - lat0) * 110574.0d;
+        return Math.round(east).toNumber() + "," + Math.round(north).toNumber() + "," + fix.quality;
     }
 
-    private function logStats(event as String) as Void {
+    // Simulator and debug builds only: a fake throw for trying the flow.
+    (:debug)
+    function simulateThrow() as Void {
+        var s = new Swing();
+        s.isThrow = true;
+        s.peakMg = 6200;
+        s.peakDps = 1450;
+        s.axis = "-z";
+        s.durMs = 120;
+        s.mphX10 = 215;
+        s.gz = 980;
+        onSwing(s);
+    }
+
+    private function logEvent(event as String) as Void {
         var stats = System.getSystemStats();
-        System.println(event + ",hole=" + round.hole + ",total=" + round.totalThrows
-            + ",battery=" + stats.battery.format("%.1f")
-            + ",memFree=" + stats.freeMemory + ",memTotal=" + stats.totalMemory);
+        System.println("E," + event + "," + Time.now().value() + "," + round.hole + "," + round.totalThrows()
+            + "," + stats.battery.format("%.1f") + "," + stats.freeMemory + "," + (rawLogging ? 1 : 0)
+            + "," + detector.measuredRate);
     }
 
     private function buzz(ms as Number) as Void {
@@ -247,4 +460,43 @@ class Spike {
             Attention.vibrate([new Attention.VibeProfile(75, ms)]);
         }
     }
+
+    // As strong as the watch allows, since a buzz during play is easy to
+    // miss: four long full-strength pulses, the backlight, and three high
+    // beeps (or the loud system beep on watches without custom tones). The
+    // beeps need the watch's alert tones turned on.
+    private function alert() as Void {
+        if (Attention has :vibrate) {
+            Attention.vibrate([
+                new Attention.VibeProfile(100, 500),
+                new Attention.VibeProfile(0, 200),
+                new Attention.VibeProfile(100, 500),
+                new Attention.VibeProfile(0, 200),
+                new Attention.VibeProfile(100, 500),
+                new Attention.VibeProfile(0, 200),
+                new Attention.VibeProfile(100, 500)
+            ]);
+        }
+        if (Attention has :backlight) {
+            try {
+                Attention.backlight(true);
+            } catch (e) {
+                // Some watches refuse the backlight while it is restricted.
+            }
+        }
+        if (Attention has :playTone) {
+            if (Attention has :ToneProfile) {
+                Attention.playTone({ :toneProfile => [
+                    new Attention.ToneProfile(3000, 200),
+                    new Attention.ToneProfile(0, 100),
+                    new Attention.ToneProfile(3000, 200),
+                    new Attention.ToneProfile(0, 100),
+                    new Attention.ToneProfile(3000, 200)
+                ] });
+            } else {
+                Attention.playTone(Attention.TONE_LOUD_BEEP);
+            }
+        }
+    }
+
 }
