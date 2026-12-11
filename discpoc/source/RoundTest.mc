@@ -204,6 +204,14 @@ function testThrows(logger as Logger) as Boolean {
     feed(d, 30, 6000, 0, 1000, 1500.0f);
     calm(d, 3000);
     Test.assertEqual(sink.kinds.size(), 2);
+    // A forehand: short, but 10 g while turning hard around -y. Counts even
+    // as a hole's first throw.
+    d.sample(10, 0, 0, 1000, 0.0f, 0.0f, 0.0f);
+    for (var i = 0; i < 20; i++) {
+        d.sample(10, 10000, 0, 1000, 0.0f, -1000.0f, 0.0f);
+    }
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 3);
     Test.assertEqual(MotionDetector.dominantAxis(1.0f, -5.0f, 2.0f), "-y");
     return true;
 }
@@ -224,20 +232,27 @@ function testGestures(logger as Logger) as Boolean {
     calm(d, 3000);
     Test.assertEqual(sink.kinds.size(), 2);
     Test.assertEqual(sink.kinds[1], Motion.BASKET as Number);
-    // Two hits are not a gesture.
+    // Two hip slaps are enough: at 50 Hz the third is often missed.
+    feed(d, 2, -3000, 0, -8000, 0.0f);
+    calm(d, 300);
+    feed(d, 2, -3000, 0, -8000, 0.0f);
+    calm(d, 3000);
+    Test.assertEqual(sink.kinds.size(), 3);
+    Test.assertEqual(sink.kinds[2], Motion.BASKET as Number);
+    // Two fist bumps are not a gesture.
     feed(d, 4, 0, 8000, 1000, 0.0f);
     calm(d, 260);
     feed(d, 4, 0, 8000, 1000, 0.0f);
     calm(d, 3000);
-    Test.assertEqual(sink.kinds.size(), 2);
+    Test.assertEqual(sink.kinds.size(), 3);
     // The swing into a hip slap looks like a throw but is dropped.
     d.throwsOnHole = 1;
     feed(d, 30, 6000, 0, 1000, 1500.0f);
     calm(d, 500);
     bumps(d, -8000, 0, -8000);
     calm(d, 3000);
-    Test.assertEqual(sink.kinds.size(), 3);
-    Test.assertEqual(sink.kinds[2], Motion.BASKET as Number);
+    Test.assertEqual(sink.kinds.size(), 4);
+    Test.assertEqual(sink.kinds[3], Motion.BASKET as Number);
     return true;
 }
 

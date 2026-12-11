@@ -53,10 +53,12 @@ typedef MotionCallback as Method(kind as Motion.Kind, atMs as Number, swing as S
 //   throw may be missed; mark it with the fist gesture.
 //   On Tamanend this finds 43 of 46 throws (3 soft putts missed) plus the
 //   hole 11 false tee throw, which looked like a real throw.
-// Gesture: 3 sharp hits (above 3 g for at most 120 ms, peak 6 g or more),
+// Gesture: 3 sharp hits (above 3 g for at most 120 ms, peak 5 g or more),
 //   0.15-0.6 s apart. A fist-into-palm bump drives +Y to its +8 g limit; a
-//   hip slap drives X and Z to -8 g. Tamanend had no chance triples at all.
-//   Gestures need 100 Hz: at 50 Hz, 5 of the 16 test gestures were missed.
+//   hip slap drives Z to -8 g with X negative. Two hip-slap hits are enough
+//   (see HIP_X_MG). Tamanend had no chance gestures at all. Hip slaps are
+//   only 10-20 ms wide, so they need 100 Hz: on the Dec 11 test the watch
+//   ran at 50 Hz and caught 2 of 8 (the two-hit rule makes it 7 of 8).
 // The swing into a hip slap can look like a throw, so a throw that starts
 //   within 1 s of a gesture is dropped, and a throw is only reported 1.8 s
 //   after it starts, once any gesture around it has been seen.
@@ -68,6 +70,14 @@ class MotionDetector {
     // Throw shape
     const THROW_MG = 2000;
     const THROW_MIN_MS = 230;
+    // A forehand is short (230-270 ms above 2 g, less than a hole's first
+    // throw needs) but extreme: 11-12 g while the wrist turns the forehand way
+    // (-y) at the gyroscope's 1000 deg/s limit. So a throw also counts with
+    // 150 ms above 2 g, 9 g and -850 deg/s around y. The swings on Tamanend
+    // tees that were not throws turned at -550 or the other way.
+    const CAND_MIN_MS = 150;
+    const FH_PEAK_MG = 9000;
+    const FH_SPIN_DPS = 850.0f;
     const THROW_PEAK_MG = 3500;
     const THROW_SPIN_DPS = 400.0f;
     const SPIN_WINDOW_MS = 500;
@@ -81,11 +91,18 @@ class MotionDetector {
     const LATER_ACCEL_MG = 4500;
     // Gesture hits
     const IMPACT_MG = 3000;
-    const IMPACT_PEAK_MG = 6000;
+    const IMPACT_PEAK_MG = 5000;
     const IMPACT_MAX_MS = 120;
     const TAP_GAP_MIN_MS = 150;
     const TAP_GAP_MAX_MS = 600;
     const AXIS_MG = 4000;
+    // A hip slap hit: X below -1.5 g and Z below -5 g, Y not up like a fist
+    // bump. Two in a row are a basket: at 50 Hz a 10-20 ms slap often falls
+    // between samples, so the third may never be seen. Tamanend's one
+    // chance pair of hits had X near 0.
+    const HIP_X_MG = 1500;
+    const HIP_Z_MG = 5000;
+    const HIP_PAIR_MAX_MS = 1000;
     const GESTURE_GUARD_MS = 1000;
     // Throw style from the gravity z reading just before the throw: below
     // -SIDE_MG is a backhand, above it a forehand, between is Other. All 24
@@ -102,6 +119,8 @@ class MotionDetector {
     // Samples per second the watch actually delivers, from the latest
     // one-second batch; 0 until data arrives.
     var measuredRate as Number = 0;
+    // The rate asked for, after the watch's limit.
+    var requestedRate as Number = 0;
 
     private var _callback as MotionCallback;
     private var _running as Boolean = false;
@@ -119,6 +138,9 @@ class MotionDetector {
     private var _hiMs as Number = 0;
     private var _runPeak as Number = 0;
     private var _lastSpin as Number = -1000000;
+    private var _lastFh as Number = -1000000;
+    private var _candRun as Number = 0;
+    private var _candFh as Boolean = false;
     private var _cand as Swing?;
     private var _candStart as Number = -1;
     private var _candDeadline as Number = 0;
@@ -158,13 +180,25 @@ class MotionDetector {
         if (_running) {
             return;
         }
+        // getMaxSampleRate() gave 50 on the Fenix 7 Pro, and at 50 Hz most hip
+        // slaps were missed (Dec 11). The per-sensor maximum can be 100.
         var rate = RATE;
-        if (Sensor has :getMaxSampleRate) {
-            var max = Sensor.getMaxSampleRate();
-            if (max != null && max < rate) {
-                rate = max;
+        var max = null as Number?;
+        if (Sensor has :getMaxSampleRateForSensorType) {
+            max = Sensor.getMaxSampleRateForSensorType(:accelerometer);
+            if (gyro) {
+                var gmax = Sensor.getMaxSampleRateForSensorType(:gyroscope);
+                if (gmax != null && (max == null || gmax < max)) {
+                    max = gmax;
+                }
             }
+        } else if (Sensor has :getMaxSampleRate) {
+            max = Sensor.getMaxSampleRate();
         }
+        if (max != null && max < rate) {
+            rate = max;
+        }
+        requestedRate = rate;
         var options = {
             :period => 1,
             :accelerometer => { :enabled => true, :sampleRate => rate }
@@ -249,6 +283,9 @@ class MotionDetector {
         if (r2 >= THROW_SPIN_DPS * THROW_SPIN_DPS) {
             _lastSpin = t;
         }
+        if (ry <= -FH_SPIN_DPS) {
+            _lastFh = t;
+        }
         // The fastest turn of the last half second or so, for the swing.
         if (r2 > _maxDps * _maxDps || t - _maxDpsAt > SPIN_WINDOW_MS + FIRST_WINDOW_MS) {
             _maxDps = Math.sqrt(r2).toFloat();
@@ -292,7 +329,7 @@ class MotionDetector {
                 _runPeak = m2;
             }
         } else {
-            if (_hiStart >= 0 && _hiMs >= THROW_MIN_MS && _cand == null) {
+            if (_hiStart >= 0 && _hiMs >= CAND_MIN_MS && _cand == null) {
                 var s = new Swing();
                 s.gx = _runGx;
                 s.gy = _runGy;
@@ -306,6 +343,8 @@ class MotionDetector {
                 }
                 _candPeak2 = _runPeak;
                 _candSpin = _lastSpin >= _hiStart - SPIN_WINDOW_MS;
+                _candFh = _lastFh >= _hiStart - SPIN_WINDOW_MS;
+                _candRun = _hiMs;
             }
             _hiStart = -1;
             if (r2 < 500.0f * 500.0f) {
@@ -319,6 +358,9 @@ class MotionDetector {
         if (c != null) {
             if (m2 > _candPeak2) {
                 _candPeak2 = m2;
+            }
+            if (_lastFh == t) {
+                _candFh = true;
             }
             if (_lastSpin == t) {
                 _candSpin = true;
@@ -353,10 +395,13 @@ class MotionDetector {
 
     private function isThrow(c as Swing) as Boolean {
         if (!gyro) {
-            return c.peakMg >= (throwsOnHole == 0 ? ACCEL_ONLY_MG : LATER_ACCEL_MG);
+            return _candRun >= THROW_MIN_MS
+                && c.peakMg >= (throwsOnHole == 0 ? ACCEL_ONLY_MG : LATER_ACCEL_MG);
         }
-        return _candSpin && c.peakMg >= THROW_PEAK_MG
+        var normal = _candRun >= THROW_MIN_MS && _candSpin && c.peakMg >= THROW_PEAK_MG
             && (throwsOnHole > 0 || c.durMs >= FIRST_THROW_MS);
+        var forehand = _candFh && c.peakMg >= FH_PEAK_MG;
+        return normal || forehand;
     }
 
     private function nearGesture(start as Number) as Boolean {
@@ -378,6 +423,15 @@ class MotionDetector {
         }
         _taps.addAll([t, _impX, _impY, _impZ]);
         count++;
+        if (count >= 2) {
+            var p = (count - 2) * 4;
+            var q = p + 4;
+            var gap = _taps[q] - _taps[p];
+            if (gap >= TAP_GAP_MIN_MS && gap <= HIP_PAIR_MAX_MS && isHipHit(p) && isHipHit(q)) {
+                gesture(_taps[p], t, Motion.BASKET);
+                return;
+            }
+        }
         if (count < 3) {
             return;
         }
@@ -392,10 +446,26 @@ class MotionDetector {
         var mx = (_taps[a + 1] + _taps[b + 1] + _taps[c + 1]) / 3;
         var my = (_taps[a + 2] + _taps[b + 2] + _taps[c + 2]) / 3;
         var mz = (_taps[a + 3] + _taps[b + 3] + _taps[c + 3]) / 3;
-        var first = _taps[a];
+        if (my >= AXIS_MG) {
+            gesture(_taps[a], t, Motion.MARK);
+        } else if (mx <= -HIP_X_MG && mz <= -AXIS_MG) {
+            gesture(_taps[a], t, Motion.BASKET);
+        } else {
+            gesture(_taps[a], t, null);
+        }
+    }
+
+    // The hit stored at index i of _taps looks like a hip slap.
+    private function isHipHit(i as Number) as Boolean {
+        return _taps[i + 1] <= -HIP_X_MG && _taps[i + 3] <= -HIP_Z_MG && _taps[i + 2] < AXIS_MG;
+    }
+
+    // A gesture from first to last (ms): clears the hits, drops throws around
+    // it and reports kind, if any.
+    private function gesture(first as Number, last as Number, kind as Motion.Kind?) as Void {
         _taps = [] as Array<Number>;
         _gestureStart = first;
-        _gestureEnd = t;
+        _gestureEnd = last;
 
         // The swing into a gesture can look like a throw: drop those.
         var keepAt = [] as Array<Number>;
@@ -412,10 +482,8 @@ class MotionDetector {
             _cand = null;
         }
 
-        if (my >= AXIS_MG) {
-            _callback.invoke(Motion.MARK, first, null);
-        } else if (mx <= -AXIS_MG && mz <= -AXIS_MG) {
-            _callback.invoke(Motion.BASKET, first, null);
+        if (kind != null) {
+            _callback.invoke(kind, first, null);
         }
     }
 
