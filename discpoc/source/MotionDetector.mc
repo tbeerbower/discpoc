@@ -183,7 +183,7 @@ class MotionDetector {
         // getMaxSampleRate() gave 50 on the Fenix 7 Pro, and at 50 Hz most hip
         // slaps were missed (Dec 11). The per-sensor maximum can be 100.
         var rate = RATE;
-        var max as Number? = null;
+        var max = null as Number?;
         if (Sensor has :getMaxSampleRateForSensorType) {
             max = Sensor.getMaxSampleRateForSensorType(:accelerometer);
             if (gyro) {
