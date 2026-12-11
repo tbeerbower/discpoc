@@ -40,11 +40,11 @@ Touching or swiping the screen does nothing.
 ## Gestures
 
 Two gestures, each three quick bumps about a third of a second apart, with the
-watch on your throwing wrist:
+watch on your throwing wrist (two hip slaps are enough, but do three):
 
 | Gesture | Meaning | Watch answers |
 | --- | --- | --- |
-| **Fist into palm** 3 times (the watch hand's fist into the other palm) | "I threw, count it" | Two short buzzes when it adds a throw. One short buzz when the watch had already counted a throw in the last 5 seconds, so nothing is added |
+| **Fist into palm** 3 times (the watch hand's fist into the other palm) | "I threw, count it" | Two short buzzes when it adds a throw. One short buzz when the watch had already counted a throw in the last 8 seconds, so nothing is added |
 | **Slap your hip** 3 times with the watch hand | "In the basket", the same as LAP | One long buzz |
 
 The watch checks for a gesture before it decides that a motion was a throw,
@@ -89,16 +89,19 @@ land on either side.
 least 0.23 seconds, peaks at 3.5 g or more, and the wrist turns faster than 400
 degrees per second within half a second of it. A hole's first throw must also
 spend 0.4 of its first 0.8 seconds above 2 g, so a practice swing on the tee
-isn't counted; a soft first throw may be missed, so bump it in. A throw that
+isn't counted; a soft first throw may be missed, so bump it in. Forehands are
+too short for that, so a throw also counts when it reaches 9 g while the wrist
+turns hard the forehand way, even for only 0.15 seconds. A throw that
 starts within a second of a gesture is ignored, and a second throw within 2.5
 seconds of the last one is ignored too. On the Forerunner 55, which cannot
 measure turning, the first throw on a hole must reach 7 g and later ones 4.5 g.
 
 On the December 8 Tamanend round this rule finds 43 of the 46 real throws (the
 3 it misses are soft putts) and one false tee throw that looked like a real
-one. On the December 9 backyard test it counts no hip slap as a throw and finds
-all 16 gestures. The gestures need the 100 samples a second of the Fenix 7 and
-newer; at half that, about a third of them are missed.
+one. On the December 11 backyard test it finds all 8 tee shots, forehands
+included, and all 8 hip-slap baskets at 100 samples a second. Hip slaps are
+very short, so at 50 samples a second, what the watch delivered on that test,
+it catches about 7 of 8.
 
 ### Fixing mistakes
 

@@ -27,7 +27,7 @@ import Toybox.WatchUi;
 // same size, so a round must stay well under 5 KB to survive whole. Lines are
 // kept short: times are seconds since STARTED, and positions are metres east
 // and north of the first fix of the round, which O gives once.
-//   E,<event: LAUNCH STARTED PAUSED RESUMED SAVED DISCARDED>,<epoch>,<hole>,<total throws>,<battery %>,<free bytes>,<raw sensor log 1/0>,<samples/s>
+//   E,<event: LAUNCH STARTED PAUSED RESUMED SAVED DISCARDED>,<epoch>,<hole>,<total throws>,<battery %>,<free bytes>,<raw sensor log 1/0>,<samples/s>,<samples/s asked for>
 //   O,<lat>,<lon>
 //   T,<hole>,<throw>,<s>,<east m>,<north m>,<gps quality>,<peak mg>,<gx gy gz>,<peak deg/s>,<axis>,<ms over 2 g>,<type>
 //   A,<hole>,<throw>,<s>,<east m>,<north m>,<gps quality>
@@ -72,7 +72,7 @@ class Spike {
     const FIX_MAX_AGE_S = 5;
     // A fist gesture this soon after a detected throw started confirms that
     // throw instead of adding one.
-    const CONFIRM_MS = 5000;
+    const CONFIRM_MS = 8000;
 
     var round as Round;
     var tracker as Tracker;
@@ -485,7 +485,7 @@ class Spike {
         var stats = System.getSystemStats();
         System.println("E," + event + "," + Time.now().value() + "," + round.hole + "," + round.totalThrows()
             + "," + stats.battery.format("%.1f") + "," + stats.freeMemory + "," + (rawLogging ? 1 : 0)
-            + "," + detector.measuredRate);
+            + "," + detector.measuredRate + "," + detector.requestedRate);
     }
 
     private function buzz(ms as Number) as Void {
