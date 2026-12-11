@@ -19,7 +19,7 @@ class SpikeApp extends Application.AppBase {
     function onStop(state as Dictionary?) as Void {
         var s = spike;
         if (s != null) {
-            s.tracker.disable();
+            s.shutdown();
         }
     }
 

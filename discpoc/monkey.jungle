@@ -1,1 +1,7 @@
 project.manifest = manifest.xml
+
+# Watches with a gyroscope build the (:gyro) code; those without, such as
+# the Forerunner 55, build the (:nogyro) code and detect throws from
+# acceleration alone.
+base.excludeAnnotations = nogyro
+fr55.excludeAnnotations = gyro
