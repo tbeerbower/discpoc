@@ -73,8 +73,10 @@ so the swing into a hip slap is not counted as a throw.
 
 **Pause.** START pauses the round the way the watch's own activities do:
 recording and throw detection stop, and the menu offers **Resume**, **Save** and
-**Discard**. BACK also resumes. **Discard** asks first; answering No brings the
-menu back.
+**Discard**. Above the menu the round's totals take turns every few seconds:
+**HOLES** (the hole in play counts once it has a throw, since Save ends it),
+**THROWS**, **TIME** and **DISTANCE** walked, in the watch's distance units.
+BACK also resumes. **Discard** asks first; answering No brings the menu back.
 
 **The type is recorded but not shown.** On the Fenix it comes from which way
 the wrist turns during the throw: a backhand and a forehand turn it in opposite
