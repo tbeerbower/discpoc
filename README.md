@@ -46,6 +46,7 @@ discpoc/                 Connect IQ project
     SpikeView.mc         The one screen: hole and throw
     SpikeDelegate.mc     Button handling
     SpikeMenuDelegate.mc The Resume / Save / Discard menu
+    RoundSummary.mc      Round totals rotating above that menu
     RoundTest.mc         Unit tests
 docs/                    User guide
 ```

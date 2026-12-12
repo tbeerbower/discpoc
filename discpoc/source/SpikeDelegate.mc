@@ -104,12 +104,16 @@ class SpikeDelegate extends WatchUi.BehaviorDelegate {
 }
 
 // The menu START opens during a round, as in the watch's own activities.
+// Above the items, the round's totals take turns, as on the watch's own
+// activity stop screen.
 function showStopMenu() as Void {
-    var menu = new WatchUi.Menu2({ :title => "Paused" });
+    var summary = new RoundSummary();
+    var menu = new WatchUi.Menu2({ :title => summary });
     menu.addItem(new WatchUi.MenuItem("Resume", null, :resume, null));
     menu.addItem(new WatchUi.MenuItem("Save", null, :save, null));
     menu.addItem(new WatchUi.MenuItem("Discard", null, :discard, null));
-    WatchUi.pushView(menu, new StopMenuDelegate(), WatchUi.SLIDE_UP);
+    summary.start();
+    WatchUi.pushView(menu, new StopMenuDelegate(summary), WatchUi.SLIDE_UP);
 }
 
 // Simulator builds only: the UP menu that fakes wrist motion.
