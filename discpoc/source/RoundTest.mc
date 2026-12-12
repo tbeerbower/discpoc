@@ -212,6 +212,8 @@ function testThrows(logger as Logger) as Boolean {
     }
     calm(d, 3000);
     Test.assertEqual(sink.kinds.size(), 3);
+    Test.assertEqual((sink.swings[2] as Swing).turnY, -1000);
+    Test.assertEqual(d.typeOf(sink.swings[2] as Swing), Round.TYPE_FOREHAND);
     Test.assertEqual(MotionDetector.dominantAxis(1.0f, -5.0f, 2.0f), "-y");
     return true;
 }
@@ -286,21 +288,24 @@ function testTypeGuess(logger as Logger) as Boolean {
     var d = new MotionDetector(new MotionSink().method(:onMotion));
     d.gyro = true;
     var s = new Swing();
-    s.peakDps = 1500;
+    // With a gyroscope the turn around y decides, whatever the tilt.
+    s.turnY = 998;
+    s.gz = 500;
+    Test.assertEqual(d.typeOf(s), Round.TYPE_BACKHAND);
+    s.turnY = -950;
+    s.gz = -800;
+    Test.assertEqual(d.typeOf(s), Round.TYPE_FOREHAND);
+    // A slow, putt-like turn is a backhand.
+    s.turnY = -400;
+    Test.assertEqual(d.typeOf(s), Round.TYPE_BACKHAND);
+    // Without a gyroscope the tilt before the throw decides.
+    d.gyro = false;
     s.gz = -700;
     Test.assertEqual(d.typeOf(s), Round.TYPE_BACKHAND);
     s.gz = 500;
     Test.assertEqual(d.typeOf(s), Round.TYPE_FOREHAND);
     s.gz = 50;
     Test.assertEqual(d.typeOf(s), Round.TYPE_OTHER);
-    // A slow, putt-like throw is a backhand whatever the angle.
-    s.peakDps = 700;
-    s.gz = 500;
-    Test.assertEqual(d.typeOf(s), Round.TYPE_BACKHAND);
-    // Without a gyroscope only the angle counts.
-    d.gyro = false;
-    s.peakDps = 0;
-    Test.assertEqual(d.typeOf(s), Round.TYPE_FOREHAND);
     return true;
 }
 

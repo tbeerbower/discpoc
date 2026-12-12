@@ -76,10 +76,12 @@ recording and throw detection stop, and the menu offers **Resume**, **Save** and
 **Discard**. BACK also resumes. **Discard** asks first; answering No brings the
 menu back.
 
-**The type is recorded but not shown.** It is guessed from how the watch face
-was tilted just before the throw: tilted one way for a backhand, the other way
-for a forehand, and in between is **Other**. On the Fenix, a slow, putt-like
-throw is taken as a backhand, and so is a throw added with the fist bump.
+**The type is recorded but not shown.** On the Fenix it comes from which way
+the wrist turns during the throw: a backhand and a forehand turn it in opposite
+directions. A slow, putt-like throw is taken as a backhand, and so is a throw
+added with the fist bump. On the Forerunner 55, which cannot measure turning,
+it is guessed from how the watch face was tilted just before the throw, and in
+between is **Other**.
 
 **Putts** are not a type. Once the basket is marked, any throw made within 33
 feet of it (circle 1) counts as a putt. With GPS error, throws near 33 feet can

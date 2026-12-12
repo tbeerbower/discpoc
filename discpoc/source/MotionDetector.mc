@@ -26,6 +26,10 @@ class Swing {
     var axis as String = "";
     // Time above 2 g in the first FIRST_WINDOW_MS, ms.
     var durMs as Number = 0;
+    // The fastest turn around the watch's y axis from the start of the throw
+    // to its end, deg/s, with its sign: positive for a backhand, negative
+    // for a forehand.
+    var turnY as Number = 0;
 
     function initialize() {
     }
@@ -104,13 +108,16 @@ class MotionDetector {
     const HIP_Z_MG = 5000;
     const HIP_PAIR_MAX_MS = 1000;
     const GESTURE_GUARD_MS = 1000;
-    // Throw style from the gravity z reading just before the throw: below
-    // -SIDE_MG is a backhand, above it a forehand, between is Other. All 24
-    // field drives were at least 259 mg from zero.
+    // Throw style with a gyroscope: the way the wrist turns around y. On
+    // every drive and approach of the Dec 8-12 rounds a backhand turned to
+    // +998 deg/s and a forehand to -900 or past, the other way staying under
+    // 600. Gravity before the throw, used before, was wrong on 3 of 8 Dec 12
+    // tee shots: the reach-back moves the watch just before the swing.
+    // Slower than TURN_DPS is a putt, taken as a backhand.
+    const TURN_DPS = 600;
+    // Without a gyroscope: the gravity z reading just before the throw, below
+    // -SIDE_MG a backhand, above it a forehand, between is Other.
     const SIDE_MG = 150;
-    // With a gyroscope, a throw turning slower than this is putt-like and
-    // its wrist angle says little, so it is taken as a backhand.
-    const PUTT_DPS = 1000;
 
     // Whether rotation is measured. Tests may change it before start().
     var gyro as Boolean = hasGyro();
@@ -149,6 +156,8 @@ class MotionDetector {
     private var _runGx as Number = 0;
     private var _runGy as Number = 0;
     private var _runGz as Number = 0;
+    private var _minGy as Float = 0.0f;
+    private var _maxGy as Float = 0.0f;
     private var _maxDps as Float = 0.0f;
     private var _maxAxis as String = "";
     private var _maxDpsAt as Number = -1000000;
@@ -323,6 +332,10 @@ class MotionDetector {
                 _runGx = _lpX.toNumber();
                 _runGy = _lpY.toNumber();
                 _runGz = _lpZ.toNumber();
+                if (_cand == null) {
+                    _minGy = ry;
+                    _maxGy = ry;
+                }
             }
             _hiMs += dt;
             if (m2 > _runPeak) {
@@ -354,6 +367,14 @@ class MotionDetector {
                 _lpZ += (z - _lpZ) * 0.05f;
             }
         }
+        if (_hiStart >= 0 || _cand != null) {
+            if (ry < _minGy) {
+                _minGy = ry;
+            }
+            if (ry > _maxGy) {
+                _maxGy = ry;
+            }
+        }
         var c = _cand;
         if (c != null) {
             if (m2 > _candPeak2) {
@@ -373,6 +394,7 @@ class MotionDetector {
                 c.peakMg = Math.sqrt(_candPeak2).toNumber();
                 c.peakDps = _maxDps.toNumber();
                 c.axis = _maxAxis;
+                c.turnY = (-_minGy > _maxGy ? _minGy : _maxGy).toNumber();
                 if (isThrow(c) && !nearGesture(_candStart)) {
                     _pendingAt.add(_candStart);
                     _pendingSwing.add(c);
@@ -517,7 +539,10 @@ class MotionDetector {
 
     // The throw type guessed from a detected throw.
     function typeOf(s as Swing) as Number {
-        if (gyro && s.peakDps < PUTT_DPS) {
+        if (gyro) {
+            if (s.turnY <= -TURN_DPS) {
+                return Round.TYPE_FOREHAND;
+            }
             return Round.TYPE_BACKHAND;
         }
         if (s.gz <= -SIDE_MG) {
