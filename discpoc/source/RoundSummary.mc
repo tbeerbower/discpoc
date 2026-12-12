@@ -77,25 +77,29 @@ class RoundSummary extends WatchUi.Drawable {
     // The activity timer as h:mm:ss, or m:ss under an hour.
     private function formatTime() as String {
         var info = Activity.getActivityInfo();
-        var ms = info == null ? null : info.timerTime;
-        var s = ms == null ? 0 : ms / 1000;
+        var s = 0;
+        if (info != null && info.timerTime != null) {
+            s = (info.timerTime as Number) / 1000;
+        }
         var h = s / 3600;
         var m = (s % 3600) / 60;
         var sec = s % 60;
         if (h > 0) {
-            return h + ":" + m.format("%02d") + ":" + sec.format("%02d");
+            return Lang.format("$1$:$2$:$3$", [h, m.format("%02d"), sec.format("%02d")]);
         }
-        return m + ":" + sec.format("%02d");
+        return Lang.format("$1$:$2$", [m, sec.format("%02d")]);
     }
 
     // Distance walked, in the units the watch is set to.
     private function formatDistance() as String {
         var info = Activity.getActivityInfo();
-        var meters = info == null ? null : info.elapsedDistance;
-        var m = meters == null ? 0.0f : meters.toFloat();
-        if (System.getDeviceSettings().distanceUnits == System.UNIT_STATUTE) {
-            return (m / 1609.344f).format("%.2f") + " mi";
+        var m = 0.0f;
+        if (info != null && info.elapsedDistance != null) {
+            m = (info.elapsedDistance as Float).toFloat();
         }
-        return (m / 1000.0f).format("%.2f") + " km";
+        if (System.getDeviceSettings().distanceUnits == System.UNIT_STATUTE) {
+            return Lang.format("$1$ mi", [(m / 1609.344f).format("%.2f")]);
+        }
+        return Lang.format("$1$ km", [(m / 1000.0f).format("%.2f")]);
     }
 }
