@@ -44,7 +44,7 @@ watch on your throwing wrist (two hip slaps are enough, but do three):
 
 | Gesture | Meaning | Watch answers |
 | --- | --- | --- |
-| **Fist into palm** 3 times (the watch hand's fist into the other palm) | "I threw, count it" | Two short buzzes when it adds a throw. One short buzz when the watch had already counted a throw in the last 8 seconds, so nothing is added |
+| **Fist into palm** 3 times (the watch hand's fist into the other palm) | "I threw, count it" | Two short buzzes when it adds a throw. One short buzz when it confirms a throw the watch already counted, so nothing is added: the first bump within 20 seconds of a detected throw (30 seconds after a hard one) confirms it, and any later bump adds a throw |
 | **Slap your hip** 3 times with the watch hand | "In the basket", the same as LAP | One long buzz |
 
 The watch checks for a gesture before it decides that a motion was a throw,
@@ -64,7 +64,10 @@ so the swing into a hip slap is not counted as a throw.
    below the throw rule on purpose, so the rule almost never counts a throw
    that wasn't one. If the watch did catch the putt, the bump just confirms
    it. Do the same after any throw the watch didn't buzz for, before you walk
-   away from where you threw: the throw is placed where you stand.
+   away from where you threw: the throw is placed where you stand. A bump
+   when in doubt about a drive or approach the watch did catch is not counted
+   twice. A throw is confirmed only once, so after a missed putt the next
+   putt's bump always counts, however quickly it comes.
 5. **At the basket**, once the disc is in, press LAP or slap your hip 3 times.
    The basket is marked, the hole ends and its lap closes right away.
 6. **After the last hole**, press START and choose **Save**. Save marks the
