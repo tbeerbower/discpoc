@@ -17,9 +17,10 @@ import Toybox.WatchUi;
 // Resume, Save and Discard, as in the watch's own activities. The watch
 // detects each throw from wrist motion, records it where it was thrown from
 // with a type guessed from the wrist angle, and alerts as strongly as it
-// can. Three fist-into-palm bumps add a throw the watch missed (or confirm
-// one it caught in the last CONFIRM_MS). LAP or three hip slaps at the
-// basket mark it, end the hole and close its lap. DOWN undoes the last
+// can. Three fist-into-palm bumps add a throw the watch missed, or confirm
+// the throw it caught last if no bump confirmed it yet and it started less
+// than CONFIRM_MS (CONFIRM_HARD_MS after a hard throw) before. LAP or three
+// hip slaps at the basket mark it, end the hole and close its lap. DOWN undoes the last
 // throw or basket. Save ends the last hole the same way without opening a
 // new lap.
 //
@@ -70,9 +71,18 @@ class Spike {
     const ADDED_FLAG = 16;
     // A fix older than this is not used as a position.
     const FIX_MAX_AGE_S = 5;
-    // A fist gesture this soon after a detected throw started confirms that
-    // throw instead of adding one.
-    const CONFIRM_MS = 8000;
+    // The first fist gesture this soon after a detected throw started
+    // confirms that throw instead of adding one; any later gesture adds a
+    // throw. Bumps that came 8-13 s after an approach, from the spot it was
+    // thrown from, were counted twice with the old 8 s window (Dec 17 2026).
+    // Real throws after an unconfirmed approach came 40 s or more later,
+    // after the walk to the lie; a putt is confirmed by its own bump, so the
+    // next putt's bump adds however quickly it follows.
+    const CONFIRM_MS = 20000;
+    // After a hard throw the walk to the lie is longer still.
+    const CONFIRM_HARD_MS = 30000;
+    const HARD_THROW_MG = 9000;
+    const NO_THROW = -1000000;
 
     var round as Round;
     var tracker as Tracker;
@@ -104,8 +114,12 @@ class Spike {
     // First fix of the round; log positions are metres from it.
     private var _originLat as Double?;
     private var _originLon as Double?;
-    // When the latest detected throw started, on the detector's clock.
-    private var _lastThrowAt as Number = -1000000;
+    // When the latest detected throw started, on the detector's clock, while
+    // a fist gesture can still confirm it; NO_THROW once it was confirmed,
+    // undone or its hole ended.
+    private var _lastThrowAt as Number = NO_THROW;
+    // How long after _lastThrowAt a fist gesture confirms it.
+    private var _confirmMs as Number = 0;
 
     function initialize() {
         round = new Round();
@@ -191,6 +205,7 @@ class Spike {
             return;
         }
         markBasket();
+        _lastThrowAt = NO_THROW;
         var session = _session;
         if (session != null) {
             session.addLap();
@@ -230,8 +245,10 @@ class Spike {
             return;
         }
         if (kind == Motion.MARK) {
-            if (atMs - _lastThrowAt <= CONFIRM_MS) {
-                // The watch already caught this throw.
+            if (_lastThrowAt != NO_THROW && atMs - _lastThrowAt <= _confirmMs) {
+                // The watch already caught this throw. Only once: the next
+                // gesture adds a throw.
+                _lastThrowAt = NO_THROW;
                 System.println("G," + seconds() + ",C");
                 buzz(200);
                 return;
@@ -253,6 +270,7 @@ class Spike {
             return;
         }
         _lastThrowAt = atMs;
+        _confirmMs = s.peakMg >= HARD_THROW_MG ? CONFIRM_HARD_MS : CONFIRM_MS;
         var fix = freshFix();
         var type = detector.typeOf(s);
         recordThrow(fix, s, type);
@@ -283,6 +301,7 @@ class Spike {
         }
         var hole = round.hole;
         var n = round.throwsThisHole();
+        _lastThrowAt = NO_THROW;
         if (round.removeLastThrow()) {
             System.println("D," + hole + "," + n);
             updateFields();
@@ -400,7 +419,7 @@ class Spike {
         detector.start();
         status = "";
         paused = false;
-        _lastThrowAt = -1000000;
+        _lastThrowAt = NO_THROW;
         logEvent("STARTED");
         buzz(200);
         WatchUi.requestUpdate();
